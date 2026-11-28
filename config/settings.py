@@ -1,26 +1,13 @@
 import os
 from pathlib import Path
 
-from django.core.exceptions import ImproperlyConfigured
+from trove.bootstrap.secret_key import load_secret
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("TROVE_DATA_DIR", BASE_DIR))
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in ("1", "true", "yes")
-_secret_key = os.environ.get("DJANGO_SECRET_KEY")
-SECRET_KEY_FILE = os.environ.get("TROVE_SECRET_KEY_FILE")
-if not _secret_key and os.environ.get("TROVE_DATA_DIR"):
-    _secret_path = DATA_DIR / ".secret-key"
-    if _secret_path.exists():
-        _secret_key = _secret_path.read_text().strip()
-        if not _secret_key:
-            raise ImproperlyConfigured("The persisted Django secret is empty")
-        SECRET_KEY_FILE = str(_secret_path)
-if not _secret_key and not DEBUG:
-    raise ImproperlyConfigured(
-        "DJANGO_SECRET_KEY or a persisted Django secret is required"
-    )
-SECRET_KEY = _secret_key or "insecure-dev-key"
+SECRET_KEY, SECRET_KEY_FILE = load_secret(DATA_DIR, debug=DEBUG)
 _extra_hosts = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
 ALLOWED_HOSTS = [
     "localhost",

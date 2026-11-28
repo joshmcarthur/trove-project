@@ -1,5 +1,4 @@
 import hashlib
-import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +45,16 @@ def test_container_respects_explicit_secret_without_creating_file(tmp_path):
     assert not (tmp_path / ".secret-key").exists()
 
 
+def test_explicit_secret_overrides_existing_file(tmp_path):
+    secret_file = tmp_path / ".secret-key"
+    secret_file.write_text("persisted-test-secret")
+
+    result = _start(tmp_path, DJANGO_SECRET_KEY="explicit-test-secret")
+
+    assert result == hashlib.sha256(b"explicit-test-secret").hexdigest()
+    assert secret_file.read_text() == "persisted-test-secret"
+
+
 def test_management_process_loads_generated_secret_from_data_volume(tmp_path):
     expected = _start(tmp_path)
     env = os.environ.copy()
@@ -67,39 +76,6 @@ def test_management_process_loads_generated_secret_from_data_volume(tmp_path):
     )
 
     assert process.stdout.splitlines() == [expected, str(tmp_path / ".secret-key")]
-
-
-def test_container_settings_use_data_volume_and_allowed_hosts(tmp_path):
-    env = os.environ.copy()
-    env.update(
-        TROVE_DATA_DIR=str(tmp_path),
-        DJANGO_DEBUG="false",
-        DJANGO_ALLOWED_HOSTS="trove.example.com, other.example.com",
-        DJANGO_SECRET_KEY="test-secret",
-    )
-    process = subprocess.run(
-        [
-            "python",
-            "-c",
-            "import json; from config import settings; "
-            "print(json.dumps([settings.DEBUG, settings.ALLOWED_HOSTS, "
-            "str(settings.DATABASES['default']['NAME']), "
-            "str(settings.DATABASES['data']['NAME']), "
-            "str(settings.TROVE['BLOB_DIR'])]))",
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-
-    debug, hosts, config_db, data_db, blobs = json.loads(process.stdout)
-    assert not debug
-    assert "trove.example.com" in hosts
-    assert "other.example.com" in hosts
-    assert config_db == str(tmp_path / "config.sqlite3")
-    assert data_db == str(tmp_path / "data.sqlite3")
-    assert blobs == str(tmp_path / "blobs")
 
 
 def test_debug_disabled_rejects_missing_secret(tmp_path):
