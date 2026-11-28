@@ -4,12 +4,17 @@ from pathlib import Path
 from trove.bootstrap.secret_key import load_secret
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("TROVE_DATA_DIR", BASE_DIR))
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in ("1", "true", "yes")
-SECRET_KEY, SECRET_KEY_FILE = load_secret(
-    Path(os.environ.get("TROVE_DATA_DIR", BASE_DIR)), debug=DEBUG
-)
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
+SECRET_KEY, SECRET_KEY_FILE = load_secret(DATA_DIR, debug=DEBUG)
+_extra_hosts = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
+ALLOWED_HOSTS = [
+    "localhost",
+    "127.0.0.1",
+    "testserver",
+    *[h.strip() for h in _extra_hosts.split(",") if h.strip()],
+]
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -64,11 +69,11 @@ ASGI_APPLICATION = "config.asgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "config.sqlite3",
+        "NAME": DATA_DIR / "config.sqlite3",
     },
     "data": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "data.sqlite3",
+        "NAME": DATA_DIR / "data.sqlite3",
     },
 }
 DATABASE_ROUTERS = ["trove.routers.TroveRouter"]
@@ -116,7 +121,7 @@ TASKS = {
 }
 
 TROVE = {
-    "BLOB_DIR": BASE_DIR / "blobs",
+    "BLOB_DIR": DATA_DIR / "blobs",
     "PLUGIN_DIRS": [BASE_DIR / "plugins"],
     "WORKER_CONCURRENCY": 2,
     "INGEST_MAX_BYTES": 512 * 1024 * 1024,
