@@ -93,8 +93,10 @@ share extension is on the roadmap.
 ## Backup and restore
 
 `manage.py backup` writes one gzip tarball: `config.sqlite3`, `data.sqlite3`,
-then the files under `blobs/`. Restore is unpacking that tarball into a Trove
-checkout.
+the generated secret when present, then the files under `blobs/`. Backups
+containing the secret are sensitive. Store them securely. If you set
+`DJANGO_SECRET_KEY` yourself, preserve it separately. Restore is unpacking the
+tarball into a Trove checkout.
 
 ```bash
 uv run python manage.py backup /tmp/trove.tar.gz

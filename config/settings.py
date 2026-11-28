@@ -1,10 +1,14 @@
 import os
 from pathlib import Path
 
+from trove.bootstrap.secret_key import load_secret
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "insecure-dev-key")
-DEBUG = True
+DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in ("1", "true", "yes")
+SECRET_KEY, SECRET_KEY_FILE = load_secret(
+    Path(os.environ.get("TROVE_DATA_DIR", BASE_DIR)), debug=DEBUG
+)
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 
 INSTALLED_APPS = [
