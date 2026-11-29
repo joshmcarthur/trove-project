@@ -1,0 +1,18 @@
+[project]
+name = "trove-http"
+version = "0.1.0"
+description = "HTTP transport plugin for Trove"
+requires-python = ">=3.13"
+dependencies = [
+    "falcon>=4",
+    "trove-core",
+    "trove-token-auth",
+    "waitress>=3",
+]
+
+[project.entry-points."trove.plugins"]
+http = "trove_http"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"

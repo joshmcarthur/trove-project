@@ -20,6 +20,32 @@ On the `small-core` branch, local plugins go in `plugins/`. The Django-era
 plugins are kept in `legacy-plugins/` as porting reference and are not loaded
 by the small-core plugin registry.
 
+## Small-core server
+
+Install the workspace with `uv sync --group dev`. Create a reader token with
+`uv run trove token create reader --scope read:all`, then start the server with
+`uv run trove run`. It opens `config.sqlite3`, `data.sqlite3`, and `blobs/` in
+the current directory. It binds to `127.0.0.1:8123` by default. Use `--host`,
+`--port`, and `--threads` to change the server settings. Use `tailscale serve`
+to publish the loopback server over Tailscale.
+
+The HTTP and token-auth workspace plugins must both be installed and enabled.
+Send tokens in the `Authorization: Bearer` header. The HTTP plugin serves
+`POST /api/command`, `GET /api/subscribe`, and `GET /api/blobs/<sha>`.
+Subscriptions are bounded and have no replay; reconnecting clients must read
+the current state again.
+
+Plugins that mount HTTP routes declare a dependency on `http` in their
+manifest. During `setup`, get the HTTP plugin instance from
+`trove.registry.plugins["http"].instance` and call
+`add_route(entry.domain, "/path", resource)`. Routes are mounted below the
+plugin's domain and are not mounted if setup fails. Routes require a bearer
+token by default. Pass `public=True` only for pages or assets that must load
+without a token. It applies to every method on that route. If a public request
+includes an authorization header, it must contain a valid bearer token.
+Protected resources must check the scopes in `request.context.auth` before
+performing their own operations.
+
 ## Development
 
 Python 3.13, [uv](https://docs.astral.sh/uv/), Django 6.1, Django Tasks, and

@@ -9,3 +9,4 @@ class LoadedPlugin:
     manifest: PluginManifest | None = None
     status: str = "pending"
     error: str = ""
+    instance: object | None = None

@@ -1,7 +1,11 @@
 import argparse
+from contextlib import ExitStack
 from pathlib import Path
 
 from .config_store import ConfigStore
+from .file_blobs import FileBlobs
+from .sqlite_store import SqliteStore
+from .trove import Trove
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -22,7 +26,20 @@ def main(argv: list[str] | None = None) -> None:
     revoke = token_commands.add_parser("revoke")
     revoke.add_argument("name")
 
+    run = commands.add_parser("run")
+    run.add_argument("--host", default="127.0.0.1")
+    run.add_argument("--port", type=int, default=8123)
+    run.add_argument("--threads", type=int, default=16)
+
     args = parser.parse_args(argv)
+    if args.command == "run":
+        if not 1 <= args.port <= 65535:
+            parser.error("--port must be between 1 and 65535")
+        if args.threads < 2:
+            parser.error("--threads must be at least 2")
+        _run(args.host, args.port, args.threads)
+        return
+
     store = ConfigStore(Path("config.sqlite3"))
     try:
         if args.action == "create":
@@ -42,3 +59,22 @@ def main(argv: list[str] | None = None) -> None:
                 parser.error(f"token not found: {args.name}")
     finally:
         store.close()
+
+
+def _run(host: str, port: int, threads: int) -> None:
+    with ExitStack() as stack:
+        config = ConfigStore(Path("config.sqlite3"))
+        stack.callback(config.close)
+        facts = SqliteStore(Path("data.sqlite3"))
+        stack.callback(facts.close)
+        trove = Trove(facts=facts, blobs=FileBlobs(Path("blobs"), facts), config=config)
+        plugins = trove.registry.load()
+        http = plugins.get("http")
+        if http is None or http.status != "loaded":
+            raise RuntimeError("HTTP plugin is unavailable")
+        serve = getattr(http.instance, "run", None)
+        if not callable(serve):
+            raise RuntimeError("HTTP plugin cannot serve requests")
+        trove.scheduler.start()
+        stack.callback(trove.scheduler.stop)
+        serve(host=host, port=port, threads=threads)

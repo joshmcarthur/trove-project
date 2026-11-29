@@ -4,9 +4,7 @@ version = "0.1.0"
 description = "Trove core object and registries"
 requires-python = ">=3.13"
 dependencies = [
-    "falcon>=4",
     "pydantic>=2",
-    "waitress>=3",
 ]
 
 [project.scripts]

@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "trove-core",
+    "trove-http",
+    "trove-token-auth",
 ]
 
 [dependency-groups]
@@ -17,6 +19,8 @@ dev = [
 
 [tool.uv.sources]
 trove-core = { workspace = true }
+trove-http = { workspace = true }
+trove-token-auth = { workspace = true }
 
 [tool.uv.workspace]
 members = ["packages/*"]

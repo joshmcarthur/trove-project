@@ -158,6 +158,19 @@ def test_local_plugin_folder_loads(tmp_path):
     assert "local" in trove.types
 
 
+def test_loaded_plugin_exposes_setup_result(tmp_path):
+    root = tmp_path / "plugins"
+    root.mkdir()
+    _plugin(root, "example", "def setup(trove, entry): return 'ready'\n")
+    trove = Trove()
+    try:
+        plugins = trove.registry.load([root])
+        assert plugins["example"].instance == "ready"
+        assert trove.registry.loading_domain is None
+    finally:
+        trove.config.close()
+
+
 def test_entry_point_plugin_loads(tmp_path, monkeypatch):
     root = tmp_path / "workspace_plugin"
     root.mkdir()
@@ -283,6 +296,8 @@ def test_failed_setup_rolls_back_all_registrations(tmp_path):
     plugins = trove.registry.load([root])
 
     assert plugins["partial"].status == "failed"
+    assert plugins["partial"].instance is None
+    assert trove.registry.loading_domain is None
     assert "partial" not in trove.types
     assert trove.processors == {}
     assert trove.services._handlers == services_before

@@ -8,7 +8,6 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from ._registry import Handlers
-from .auth import TokenAuth
 from .blob_store import BlobStore
 from .command_registry import CommandRegistry
 from .commands import (
@@ -51,7 +50,6 @@ class Trove:
         self.facts = facts if facts is not None else MemoryStore()
         self.blobs = blobs if blobs is not None else MemoryBlobs()
         self.config = config if config is not None else ConfigStore()
-        self.auth = TokenAuth(self.config)
         self.types: dict[str, type[BaseModel]] = {}
         self.processors: dict[str, Processor] = {}
         self._derive_lock = RLock()

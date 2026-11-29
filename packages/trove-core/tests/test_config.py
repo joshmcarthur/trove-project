@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
-from trove import ConfigEntry, ConfigStore, TokenAuth, Trove
+from trove import ConfigEntry, ConfigStore, Context, Trove
 from trove.cli import main
 
 
@@ -65,26 +65,23 @@ def test_config_store_keeps_existing_django_entries(tmp_path):
         store.close()
 
 
-def test_created_token_authenticates_and_stores_only_its_hash(tmp_path):
+def test_created_token_stores_only_its_hash(tmp_path):
     path = tmp_path / "config.sqlite3"
     store = ConfigStore(path)
     try:
         raw = store.create_token("shortcut:iphone", {"write:capture"})
-        auth = TokenAuth(store)
-        context = auth.context_for_token(raw)
-
-        assert context is not None
-        assert context.agent == "shortcut:iphone"
-        assert context.scopes == {"write:capture"}
         row = store._connection.execute(
             "SELECT * FROM trove_token WHERE name = ?",
             ("shortcut:iphone",),
         ).fetchone()
         assert row["token_hash"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
         assert raw not in tuple(row)
-        assert auth.context_for_token("not-a-token") is None
+        assert store.token_for_hash(row["token_hash"]) == (
+            "shortcut:iphone",
+            frozenset({"write:capture"}),
+        )
         assert store.revoke_token("shortcut:iphone")
-        assert auth.context_for_token(raw) is None
+        assert store.token_for_hash(row["token_hash"]) is None
         assert not store.revoke_token("shortcut:iphone")
     finally:
         store.close()
@@ -99,7 +96,6 @@ def test_created_token_authenticates_and_stores_only_its_hash(tmp_path):
 def test_token_without_service_scope_is_rejected():
     store = ConfigStore(":memory:")
     try:
-        raw = store.create_token("reader", {"read:all"})
         trove = Trove(config=store)
         trove.services.register(
             "test",
@@ -108,9 +104,7 @@ def test_token_without_service_scope_is_rejected():
             Payload,
             "write:capture",
         )
-        context = trove.auth.context_for_token(raw)
-
-        assert context is not None
+        context = Context(id="reader-context", agent="reader", scopes={"read:all"})
         with pytest.raises(PermissionError, match="write:capture"):
             trove.services.call("test", "write", {"value": "test"}, context)
         with pytest.raises(ValueError, match="unsupported token scope"):
