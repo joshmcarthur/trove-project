@@ -35,6 +35,12 @@ Send tokens in the `Authorization: Bearer` header. The HTTP plugin serves
 Subscriptions are bounded and have no replay; reconnecting clients must read
 the current state again.
 
+The agent sends OpenAI-compatible Chat Completions requests in JSON mode. It
+uses `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, and defaults to `gpt-4o-mini`.
+Its config entry can set `api_key`, `model`, and `base_url`. For OpenRouter, set
+`base_url` to `https://openrouter.ai/api/v1`. For local Ollama, set it to
+`http://localhost:11434/v1` and set `api_key` to `ollama` (Ollama ignores it).
+
 Plugins that mount HTTP routes declare a dependency on `http` in their
 manifest. During `setup`, get the HTTP plugin instance from
 `trove.registry.plugins["http"].instance` and call

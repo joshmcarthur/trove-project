@@ -338,7 +338,15 @@ class Scheduler:
         with TemporaryDirectory(prefix="trove-derive-") as directory:
             process = mp.Process(
                 target=run_worker,
-                args=(child, descriptor, item.model_dump(), values, options, directory),
+                args=(
+                    child,
+                    descriptor,
+                    item.model_dump(),
+                    values,
+                    options,
+                    self.trove.describe(),
+                    directory,
+                ),
             )
             temporary: set[str] = set()
             timed_out = ThreadEvent()

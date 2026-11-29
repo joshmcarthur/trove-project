@@ -41,6 +41,7 @@ def run_worker(
     item_data: dict[str, Any],
     values: dict[str, Any],
     options: dict[str, Any],
+    type_catalogue: list[dict[str, object]],
     directory: str,
 ) -> None:
     try:
@@ -49,7 +50,9 @@ def run_worker(
             _import_local(Path(local_path))
         run = pickle.loads(serialized)
         item = Item.model_validate(item_data)
-        context = ProcessorContext(item.id, values, options, connection, directory)
+        context = ProcessorContext(
+            item.id, values, options, type_catalogue, connection, directory
+        )
         result = run(item, context)
         if result is None:
             result = Result()
