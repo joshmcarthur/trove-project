@@ -1,7 +1,7 @@
 import fnmatch
 import json
 import sqlite3
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
@@ -300,6 +300,18 @@ class SqliteStore:
             ).fetchall()
         return [_item(row) for row in rows]
 
+    def item_batches(self, batch_size: int) -> Iterator[list[Item]]:
+        if (
+            isinstance(batch_size, bool)
+            or not isinstance(batch_size, int)
+            or batch_size < 1
+        ):
+            raise ValueError("batch_size must be a positive integer")
+        cursor = None
+        while items := self.items_by_filter(after_id=cursor, limit=batch_size):
+            cursor = items[-1].id
+            yield items
+
     def page_items(
         self,
         ids: Collection[str] | None,
@@ -459,6 +471,21 @@ class SqliteStore:
             ).fetchall()
         return [_claim(row) for row in rows]
 
+    def derive_activities(self, item_ids: Collection[str]) -> list[Activity]:
+        ids = tuple(item_ids)
+        if not ids:
+            return []
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                SELECT * FROM trove_activity
+                WHERE kind = 'derive'
+                  AND subject_id IN ({", ".join("?" for _ in ids)})
+                """,
+                ids,
+            ).fetchall()
+        return [_activity(row) for row in rows]
+
     def links_for(
         self,
         item_ids: Collection[str] | None = None,
@@ -510,6 +537,20 @@ class SqliteStore:
                 SELECT id, source_id, target_id, rel, activity_id, retracts_id, created
                 FROM trove_link
                 WHERE id IN ({", ".join("?" for _ in ids)})
+                """,
+                ids,
+            ).fetchall()
+        return [_link(row) for row in rows]
+
+    def links_by_activity(self, activity_ids: Collection[str]) -> list[Link]:
+        ids = tuple(activity_ids)
+        if not ids:
+            return []
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                SELECT * FROM trove_link
+                WHERE activity_id IN ({", ".join("?" for _ in ids)})
                 """,
                 ids,
             ).fetchall()

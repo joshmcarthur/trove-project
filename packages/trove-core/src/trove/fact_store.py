@@ -1,4 +1,4 @@
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
@@ -28,6 +28,8 @@ class FactStore(Protocol):
         limit: int = 100,
     ) -> list[Item]: ...
 
+    def item_batches(self, batch_size: int) -> Iterator[list[Item]]: ...
+
     def page_items(
         self,
         ids: Collection[str] | None,
@@ -55,6 +57,8 @@ class FactStore(Protocol):
         self, item_ids: Collection[str]
     ) -> list[tuple[str, Activity]]: ...
 
+    def derive_activities(self, item_ids: Collection[str]) -> list[Activity]: ...
+
     def claims_for(self, item_ids: Collection[str]) -> list[Claim]: ...
 
     def links_for(
@@ -65,6 +69,8 @@ class FactStore(Protocol):
     ) -> list[Link]: ...
 
     def links_by_id(self, link_ids: Collection[str]) -> list[Link]: ...
+
+    def links_by_activity(self, activity_ids: Collection[str]) -> list[Link]: ...
 
     def activities(
         self, activity_ids: Collection[str] | None = None

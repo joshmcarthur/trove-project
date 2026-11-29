@@ -2,6 +2,7 @@ import fnmatch
 from collections import defaultdict
 from collections.abc import Collection, Mapping
 from functools import partial
+from threading import RLock
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -29,8 +30,10 @@ from .models import Claim, ClaimRank, Link
 from .plugin_registry import PluginRegistry
 from .processor import REGISTRY, Processor
 from .recorder import Recorder
+from .scheduler import Scheduler
 from .service_registry import ServiceRegistry
-from .services import ClaimRequest, LinkRequest, RetractRequest
+from .services import ClaimRequest, DeriveResultRequest, LinkRequest, RetractRequest
+from .services.derive_result import derive_result
 
 
 class Trove:
@@ -39,6 +42,8 @@ class Trove:
         facts: FactStore | None = None,
         blobs: BlobStore | None = None,
         config: ConfigStore | None = None,
+        *,
+        scheduler_concurrency: int = 2,
     ) -> None:
         self.bus = EventBus()
         self.services = ServiceRegistry()
@@ -49,9 +54,11 @@ class Trove:
         self.auth = TokenAuth(self.config)
         self.types: dict[str, type[BaseModel]] = {}
         self.processors: dict[str, Processor] = {}
+        self._derive_lock = RLock()
         self.registry = PluginRegistry(self)
         self._register_services()
         self._register_commands()
+        self.scheduler = Scheduler(self, scheduler_concurrency)
 
     def add_type(self, name: str, model: type[BaseModel]) -> None:
         self.types[name] = model
@@ -120,8 +127,9 @@ class Trove:
         subject_id: str | None = None,
         params: Mapping[str, Any] | None = None,
         cost: float | None = None,
+        failure_params: Mapping[str, Any] | None = None,
     ) -> Recorder:
-        return Recorder(self, kind, context, subject_id, params, cost)
+        return Recorder(self, kind, context, subject_id, params, cost, failure_params)
 
     def current_values(self, item_id: str) -> dict[str, Any]:
         return self.current_values_for({item_id})[item_id]
@@ -172,6 +180,13 @@ class Trove:
         self.services.register("trove", "link", self._link, LinkRequest, "internal")
         self.services.register(
             "trove", "retract", self._retract, RetractRequest, "internal"
+        )
+        self.services.register(
+            "trove",
+            "derive_result",
+            partial(derive_result, self),
+            DeriveResultRequest,
+            "internal",
         )
 
     def _register_commands(self) -> None:

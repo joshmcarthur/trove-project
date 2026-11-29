@@ -4,6 +4,7 @@ from .command_registry import CommandRegistry
 from .commands import ActivitiesListRequest, Expansion, ItemGetRequest, ItemsListRequest
 from .config_store import ConfigStore
 from .context import Context
+from .emit import Emit
 from .event import Event
 from .event_bus import EventBus
 from .fact_store import FactStore
@@ -15,9 +16,15 @@ from .models import Activity, Blob, Claim, ClaimRank, ConfigEntry, Item, Link
 from .plugin_manifest import PluginManifest
 from .plugin_registry import PluginRegistry
 from .processor import REGISTRY, Processor
+from .processor_context import ProcessorContext
 from .recorder import Recorder
+from .result import Result
+from .result_link import ResultLink
+from .scheduler import Scheduler
 from .service_registry import ServiceRegistry
+from .services import RecordedDeriveFailure
 from .sqlite_store import SqliteStore
+from .transient_error import TransientError
 from .trove import Trove
 
 __all__ = [
@@ -31,6 +38,7 @@ __all__ = [
     "ConfigEntry",
     "ConfigStore",
     "Context",
+    "Emit",
     "Event",
     "EventBus",
     "Expansion",
@@ -46,10 +54,16 @@ __all__ = [
     "PluginManifest",
     "PluginRegistry",
     "Processor",
+    "ProcessorContext",
     "REGISTRY",
     "Recorder",
+    "RecordedDeriveFailure",
+    "Result",
+    "ResultLink",
+    "Scheduler",
     "ServiceRegistry",
     "SqliteStore",
     "Trove",
+    "TransientError",
     "TokenAuth",
 ]

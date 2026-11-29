@@ -12,6 +12,7 @@ class Processor:
     consumes: str
     provides: list[str] | str
     run: Callable[..., Any]
+    timeout: float = 120
 
     @property
     def agent(self) -> str:

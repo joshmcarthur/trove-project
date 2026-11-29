@@ -1,5 +1,6 @@
 import fnmatch
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime
 from threading import Lock
@@ -16,6 +17,11 @@ class MemoryStore:
         self._claims: dict[str, Claim] = {}
         self._links: dict[str, Link] = {}
         self._blobs: dict[str, Blob] = {}
+        self._derives_by_subject: dict[str, set[str]] = defaultdict(set)
+        self._items_by_activity: dict[str, set[str]] = defaultdict(set)
+        self._links_by_activity: dict[str, set[str]] = defaultdict(set)
+        self._links_by_source: dict[str, set[str]] = defaultdict(set)
+        self._links_by_target: dict[str, set[str]] = defaultdict(set)
         self._lock = Lock()
 
     def append(
@@ -102,6 +108,15 @@ class MemoryStore:
             self._claims.update(claim_copies)
             self._links.update(link_copies)
             self._blobs.update(blob_copies)
+            if activity.kind == "derive" and activity.subject_id is not None:
+                self._derives_by_subject[activity.subject_id].add(activity.id)
+            if item_copies:
+                self._items_by_activity[activity.id].update(item_copies)
+            if link_copies:
+                self._links_by_activity[activity.id].update(link_copies)
+            for link in link_copies.values():
+                self._links_by_source[link.source_id].add(link.id)
+                self._links_by_target[link.target_id].add(link.id)
 
     def items_by_filter(
         self,
@@ -117,14 +132,34 @@ class MemoryStore:
         if unsupported:
             raise ValueError(f"unsupported item filters: {sorted(unsupported)}")
         with self._lock:
+            activity_filter = filters.get("activity_id")
+            if isinstance(activity_filter, str):
+                candidates = (
+                    self._items[item_id]
+                    for item_id in self._items_by_activity.get(activity_filter, ())
+                )
+            else:
+                candidates = self._items.values()
             items = [
                 item
-                for item in self._items.values()
+                for item in candidates
                 if self._matches(item, filters)
                 and (after_id is None or item.id > after_id)
             ]
             items.sort(key=lambda item: item.id)
             return deepcopy(items[:limit])
+
+    def item_batches(self, batch_size: int) -> Iterator[list[Item]]:
+        if (
+            isinstance(batch_size, bool)
+            or not isinstance(batch_size, int)
+            or batch_size < 1
+        ):
+            raise ValueError("batch_size must be a positive integer")
+        with self._lock:
+            items = sorted(self._items.values(), key=lambda item: item.id)
+        for offset in range(0, len(items), batch_size):
+            yield deepcopy(items[offset : offset + batch_size])
 
     def page_items(
         self,
@@ -261,6 +296,16 @@ class MemoryStore:
                 ]
             )
 
+    def derive_activities(self, item_ids: Collection[str]) -> list[Activity]:
+        with self._lock:
+            return deepcopy(
+                [
+                    self._activities[activity_id]
+                    for item_id in set(item_ids)
+                    for activity_id in self._derives_by_subject.get(item_id, ())
+                ]
+            )
+
     def claims_for(self, item_ids: Collection[str]) -> list[Claim]:
         selected = set(item_ids)
         with self._lock:
@@ -280,9 +325,19 @@ class MemoryStore:
             raise ValueError(f"unsupported link direction: {direction!r}")
         selected = None if item_ids is None else set(item_ids)
         with self._lock:
+            if selected is None:
+                candidates = self._links.values()
+            else:
+                ids: set[str] = set()
+                for item_id in selected:
+                    if direction in {"out", "both"}:
+                        ids.update(self._links_by_source.get(item_id, ()))
+                    if direction in {"in", "both"}:
+                        ids.update(self._links_by_target.get(item_id, ()))
+                candidates = (self._links[link_id] for link_id in ids)
             links = [
                 link
-                for link in self._links.values()
+                for link in candidates
                 if (selected is None or self._link_matches(link, selected, direction))
                 and (rel is None or link.rel == rel)
             ]
@@ -294,6 +349,16 @@ class MemoryStore:
         with self._lock:
             return deepcopy(
                 [link for link in self._links.values() if link.id in selected]
+            )
+
+    def links_by_activity(self, activity_ids: Collection[str]) -> list[Link]:
+        with self._lock:
+            return deepcopy(
+                [
+                    self._links[link_id]
+                    for activity_id in set(activity_ids)
+                    for link_id in self._links_by_activity.get(activity_id, ())
+                ]
             )
 
     def activities(self, activity_ids: Collection[str] | None = None) -> list[Activity]:
