@@ -16,6 +16,10 @@ Version 1 is a weekend build: ingest, a wall, palette extraction, and an agent
 that fills a handful of code-declared types. Roadmap items in the spec are not
 in scope.
 
+On the `small-core` branch, local plugins go in `plugins/`. The Django-era
+plugins are kept in `legacy-plugins/` as porting reference and are not loaded
+by the small-core plugin registry.
+
 ## Development
 
 Python 3.13, [uv](https://docs.astral.sh/uv/), Django 6.1, Django Tasks, and

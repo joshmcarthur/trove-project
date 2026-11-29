@@ -1,5 +1,6 @@
 import json
 from importlib.metadata import entry_points as installed_entry_points
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
@@ -9,6 +10,16 @@ from trove import REGISTRY, ConfigEntry, Processor, Trove
 @pytest.fixture(autouse=True)
 def no_installed_plugins(monkeypatch):
     monkeypatch.setattr("trove.plugin_registry.entry_points", lambda **_kwargs: ())
+
+
+def test_default_discovery_from_repository_checkout(monkeypatch):
+    monkeypatch.chdir(Path(__file__).resolve().parents[3])
+    trove = Trove()
+    try:
+        plugins = trove.registry.load()
+        assert all(plugin.status != "failed" for plugin in plugins.values())
+    finally:
+        trove.config.close()
 
 
 def _plugin(root, domain, setup, kind="builtin", dependencies=()):
