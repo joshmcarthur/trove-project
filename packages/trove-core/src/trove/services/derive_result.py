@@ -96,7 +96,7 @@ def _sync_links(
 ) -> None:
     previous = {
         activity.id
-        for _, activity in trove.facts.activities_for_items({source.id})
+        for activity in trove.facts.derive_activities({source.id})
         if activity.kind == "derive"
         and activity.agent.startswith(f"{processor_name}@")
         and activity.subject_id == source.id
@@ -106,15 +106,16 @@ def _sync_links(
         source_id = _link_end(spec.source, emitted).id
         target_id = _link_end(spec.target, emitted).id
         wanted.add((source_id, target_id, spec.rel))
-    if not wanted and not previous:
+    previous_links = []
+    for batch in batched(previous, 500, strict=False):
+        previous_links.extend(trove.facts.links_by_activity(batch))
+    sources = {link.source_id for link in previous_links}
+    sources.update(source_id for source_id, _, _ in wanted)
+    if not sources:
         return
-    live = (
-        trove.live_links()
-        if previous
-        else trove.live_links(
-            {source_id for source_id, _, _ in wanted}, direction="out"
-        )
-    )
+    live = []
+    for batch in batched(sources, 500, strict=False):
+        live.extend(trove.live_links(batch, direction="out"))
     existing = {
         (link.source_id, link.target_id, link.rel) for link in live
     } | pending_links

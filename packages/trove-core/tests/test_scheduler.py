@@ -6,6 +6,7 @@ import threading
 import time
 from importlib.metadata import entry_points as installed_entry_points
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from pydantic import BaseModel
@@ -230,6 +231,19 @@ def test_reconcile_derive_and_idempotence(trove):
     assert [item.id for item in trove.facts.items_by_filter({"type": "colour"})] == [
         item.id for item in colours
     ]
+
+
+def test_reconcile_reads_derive_history_once_per_page(trove):
+    for _ in range(205):
+        capture(trove)
+    trove.add_processor(Processor("first", 1, "capture.*", [], succeeds))
+    trove.add_processor(Processor("second", 1, "capture.*", [], succeeds))
+    with patch.object(
+        trove.facts, "derive_activities", wraps=trove.facts.derive_activities
+    ) as history:
+        assert trove.scheduler.reconcile() == 410
+    assert history.call_count == 3
+    assert [len(call.args[0]) for call in history.call_args_list] == [100, 100, 5]
 
 
 def test_transient_then_success_and_permanent_failure(trove, tmp_path):

@@ -5,6 +5,7 @@ import logging
 import math
 import multiprocessing
 import time
+from collections import defaultdict
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from multiprocessing.connection import Connection
@@ -20,7 +21,7 @@ from .derive_worker import describe_run, run_worker
 from .event import Event
 from .fact_store import timestamp_key
 from .file_blobs import FileBlobs
-from .models import Item
+from .models import Activity, Item
 from .models.ids import new_id
 from .processor import Processor
 
@@ -102,9 +103,11 @@ class Scheduler:
                     {item.activity_id for item in items}
                 )
             }
-            for item in items:
-                parent = Context(id=contexts[item.activity_id], agent="reconcile")
-                count += self._enqueue_item(item, parent)
+            parents = {
+                item.id: Context(id=contexts[item.activity_id], agent="reconcile")
+                for item in items
+            }
+            count += self._enqueue_items(items, parents)
             cursor = (items[-1].created, items[-1].id)
 
     def _on_event(self, event: Event) -> None:
@@ -118,25 +121,45 @@ class Scheduler:
             )
             if not items:
                 return
-            for item in items:
-                self._enqueue_item(item, event.context)
+            self._enqueue_items(items, {item.id: event.context for item in items})
             after = items[-1].id
 
-    def _enqueue_item(self, item: Item, parent: Context) -> int:
-        count = 0
-        for processor in tuple(self.trove.processors.values()):
-            if fnmatch.fnmatch(item.type, processor.consumes):
-                count += self._enqueue(item, replace(processor), parent)
-        return count
+    def _enqueue_items(self, items: list[Item], parents: dict[str, Context]) -> int:
+        with self._condition:
+            histories: dict[str, list[Activity]] = defaultdict(list)
+            for activity in self.trove.facts.derive_activities(
+                {item.id for item in items}
+            ):
+                if activity.subject_id is not None:
+                    histories[activity.subject_id].append(activity)
+            count = 0
+            for item in items:
+                for processor in tuple(self.trove.processors.values()):
+                    if fnmatch.fnmatch(item.type, processor.consumes):
+                        count += self._enqueue(
+                            item,
+                            replace(processor),
+                            parents[item.id],
+                            histories[item.id],
+                        )
+            return count
 
-    def _enqueue(self, item: Item, processor: Processor, parent: Context) -> int:
+    def _enqueue(
+        self,
+        item: Item,
+        processor: Processor,
+        parent: Context,
+        history: list[Activity] | None = None,
+    ) -> int:
         key = (processor.name, item.id)
         with self._condition:
             if key in self._pending or key in self._running or self._stop.is_set():
                 return 0
+            if history is None:
+                history = self.trove.facts.derive_activities({item.id})
             activities = [
                 activity
-                for _, activity in self.trove.facts.activities_for_items({item.id})
+                for activity in history
                 if activity.subject_id == item.id
                 and activity.kind == "derive"
                 and activity.agent == processor.agent
@@ -249,7 +272,7 @@ class Scheduler:
 
         before = {
             activity.id
-            for _, activity in self.trove.facts.activities_for_items({item.id})
+            for activity in self.trove.facts.derive_activities({item.id})
             if activity.agent == context.agent and activity.kind == "derive"
         }
         try:
@@ -267,7 +290,7 @@ class Scheduler:
             log.exception("cannot apply derive %s to %s", processor.name, item.id)
             after = [
                 activity
-                for _, activity in self.trove.facts.activities_for_items({item.id})
+                for activity in self.trove.facts.derive_activities({item.id})
                 if activity.agent == context.agent
                 and activity.kind == "derive"
                 and activity.id not in before

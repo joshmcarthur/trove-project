@@ -182,3 +182,32 @@ def test_emit_identity_lookup_batches_existing_items(trove):
         if call.args[1:] == ("derived_from", "in")
     ]
     assert len(identity_reads) == 1
+
+
+def test_result_link_sync_reads_only_relevant_sources(trove):
+    with trove.record("capture", Context(id="capture", agent="test")) as recorder:
+        source = recorder.item("capture.image")
+        target = recorder.item("bulb")
+        other = recorder.item("other")
+        recorder.link(other, target, "unrelated")
+
+    def apply(version, links):
+        trove.services.call(
+            "trove",
+            "derive_result",
+            {
+                "item_id": source.id,
+                "processor_name": "fitter",
+                "result": Result(links=links),
+            },
+            Context(id=str(version), agent=f"fitter@{version}", scopes={"internal"}),
+        )
+
+    apply(1, [ResultLink(target, source, "fits")])
+    with patch.object(trove, "live_links", wraps=trove.live_links) as live_links:
+        apply(2, [])
+    assert all(
+        call.args and call.args[0] is not None for call in live_links.call_args_list
+    )
+    assert trove.live_links({target.id}, "fits", "out") == []
+    assert len(trove.live_links({other.id}, "unrelated", "out")) == 1

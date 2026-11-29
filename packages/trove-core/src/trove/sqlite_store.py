@@ -459,6 +459,21 @@ class SqliteStore:
             ).fetchall()
         return [_claim(row) for row in rows]
 
+    def derive_activities(self, item_ids: Collection[str]) -> list[Activity]:
+        ids = tuple(item_ids)
+        if not ids:
+            return []
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                SELECT * FROM trove_activity
+                WHERE kind = 'derive'
+                  AND subject_id IN ({", ".join("?" for _ in ids)})
+                """,
+                ids,
+            ).fetchall()
+        return [_activity(row) for row in rows]
+
     def links_for(
         self,
         item_ids: Collection[str] | None = None,
@@ -510,6 +525,20 @@ class SqliteStore:
                 SELECT id, source_id, target_id, rel, activity_id, retracts_id, created
                 FROM trove_link
                 WHERE id IN ({", ".join("?" for _ in ids)})
+                """,
+                ids,
+            ).fetchall()
+        return [_link(row) for row in rows]
+
+    def links_by_activity(self, activity_ids: Collection[str]) -> list[Link]:
+        ids = tuple(activity_ids)
+        if not ids:
+            return []
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                SELECT * FROM trove_link
+                WHERE activity_id IN ({", ".join("?" for _ in ids)})
                 """,
                 ids,
             ).fetchall()
