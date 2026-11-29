@@ -7,6 +7,9 @@ requires-python = ">=3.13"
 dependencies = [
     "trove-core",
     "trove-http",
+    "trove-palette",
+    "trove-pdf",
+    "trove-poster",
     "trove-token-auth",
 ]
 
@@ -20,6 +23,9 @@ dev = [
 [tool.uv.sources]
 trove-core = { workspace = true }
 trove-http = { workspace = true }
+trove-palette = { workspace = true }
+trove-pdf = { workspace = true }
+trove-poster = { workspace = true }
 trove-token-auth = { workspace = true }
 
 [tool.uv.workspace]
