@@ -46,6 +46,11 @@ includes an authorization header, it must contain a valid bearer token.
 Protected resources must check the scopes in `request.context.auth` before
 performing their own operations.
 
+The ingest plugin serves a capture page at `/ingest/`. Enter a token with
+`write:capture` to submit a file or URL. Clients can also send multipart files
+or form fields to `POST /ingest/` with a bearer token. Uploads are limited to
+512 MiB.
+
 ## Development
 
 Python 3.13, [uv](https://docs.astral.sh/uv/), Django 6.1, Django Tasks, and

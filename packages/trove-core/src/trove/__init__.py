@@ -16,7 +16,7 @@ from .plugin_manifest import PluginManifest
 from .plugin_registry import PluginRegistry
 from .processor import REGISTRY, Processor
 from .processor_context import ProcessorContext
-from .recorder import Recorder
+from .recorder import Recorder, WriteLock
 from .result import Result
 from .result_link import ResultLink
 from .scheduler import Scheduler
@@ -66,4 +66,5 @@ __all__ = [
     "SqliteStore",
     "Trove",
     "TransientError",
+    "WriteLock",
 ]

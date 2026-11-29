@@ -28,7 +28,7 @@ from .memory_store import MemoryStore
 from .models import Claim, ClaimRank, Link
 from .plugin_registry import PluginRegistry
 from .processor import REGISTRY, Processor
-from .recorder import Recorder
+from .recorder import Recorder, WriteLock
 from .scheduler import Scheduler
 from .service_registry import ServiceRegistry
 from .services import ClaimRequest, DeriveResultRequest, LinkRequest, RetractRequest
@@ -126,8 +126,19 @@ class Trove:
         params: Mapping[str, Any] | None = None,
         cost: float | None = None,
         failure_params: Mapping[str, Any] | None = None,
+        *,
+        write_lock: WriteLock | None = None,
     ) -> Recorder:
-        return Recorder(self, kind, context, subject_id, params, cost, failure_params)
+        return Recorder(
+            self,
+            kind,
+            context,
+            subject_id,
+            params,
+            cost,
+            failure_params,
+            write_lock=write_lock,
+        )
 
     def current_values(self, item_id: str) -> dict[str, Any]:
         return self.current_values_for({item_id})[item_id]
