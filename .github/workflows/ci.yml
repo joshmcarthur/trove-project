@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, small-core]
   pull_request:
-    branches: [main]
+    branches: [main, small-core]
 
 jobs:
   test:
@@ -20,9 +20,6 @@ jobs:
       - name: Install
         run: uv sync --frozen --group dev
 
-      - name: Install Chromium
-        run: uv run playwright install --with-deps chromium-headless-shell
-
       - name: Format
         run: uv run ruff format --check .
 
@@ -31,3 +28,7 @@ jobs:
 
       - name: Test
         run: uv run pytest
+
+      - name: Test core in isolation
+        working-directory: packages/trove-core
+        run: uv run --package trove-core --isolated pytest
