@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ShareRootView: View {
-    var loader: () async throws -> SharedFile
+    var loader: (IngestClient) async throws -> SharedItem
     var complete: () -> Void
 
     @State private var message = "Sending to Trove…"
@@ -27,13 +27,16 @@ struct ShareRootView: View {
             finished = true
             return
         }
+        let client = IngestClient(config: config)
         do {
-            let file = try await loader()
-            let response = try await IngestClient(config: config).upload(
-                file: file.data,
-                filename: file.filename,
-                contentType: file.contentType
-            )
+            let item = try await loader(client)
+            let response: IngestResponse
+            switch item {
+            case .file(let upload):
+                response = try await client.upload(prepared: upload)
+            case .url(let url):
+                response = try await client.ingest(url: url)
+            }
             message = "Posted as \(response.type)."
         } catch IngestError.httpStatus(let status) {
             message = "Trove returned \(status)."

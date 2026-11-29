@@ -25,7 +25,7 @@ struct SettingsView: View {
                     Text("Ingest")
                 } footer: {
                     Text(
-                        "Paste the Trove URL with no trailing slash, then the token from manage.py token create. After that, share a photo or file and choose Trove."
+                        "Paste the Trove URL with no trailing slash, then the token from manage.py token create. After that, share a web link, text, photo, video, or file and choose Trove."
                     )
                 }
                 Button("Save") {
