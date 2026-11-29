@@ -3,13 +3,15 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-11-28T06:51:12.388153Z"
+exclude-newer = "2026-11-28T17:48:10.327755Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
 members = [
     "trove",
     "trove-core",
+    "trove-http",
+    "trove-token-auth",
 ]
 
 [[package]]
@@ -514,6 +516,8 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "trove-core" },
+    { name = "trove-http" },
+    { name = "trove-token-auth" },
 ]
 
 [package.dev-dependencies]
@@ -524,7 +528,11 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "trove-core", editable = "packages/trove-core" }]
+requires-dist = [
+    { name = "trove-core", editable = "packages/trove-core" },
+    { name = "trove-http", editable = "packages/trove-http" },
+    { name = "trove-token-auth", editable = "packages/trove-token-auth" },
+]
 
 [package.metadata.requires-dev]
 dev = [
@@ -538,9 +546,7 @@ name = "trove-core"
 version = "0.1.0"
 source = { editable = "packages/trove-core" }
 dependencies = [
-    { name = "falcon" },
     { name = "pydantic" },
-    { name = "waitress" },
 ]
 
 [package.dev-dependencies]
@@ -549,14 +555,44 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "falcon", specifier = ">=4" },
-    { name = "pydantic", specifier = ">=2" },
-    { name = "waitress", specifier = ">=3" },
-]
+requires-dist = [{ name = "pydantic", specifier = ">=2" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]
+
+[[package]]
+name = "trove-http"
+version = "0.1.0"
+source = { editable = "packages/trove-http" }
+dependencies = [
+    { name = "falcon" },
+    { name = "trove-core" },
+    { name = "trove-token-auth" },
+    { name = "waitress" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "falcon", specifier = ">=4" },
+    { name = "trove-core", editable = "packages/trove-core" },
+    { name = "trove-token-auth", editable = "packages/trove-token-auth" },
+    { name = "waitress", specifier = ">=3" },
+]
+
+[[package]]
+name = "trove-token-auth"
+version = "0.1.0"
+source = { editable = "packages/trove-token-auth" }
+dependencies = [
+    { name = "falcon" },
+    { name = "trove-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "falcon", specifier = ">=4" },
+    { name = "trove-core", editable = "packages/trove-core" },
+]
 
 [[package]]
 name = "typing-extensions"

@@ -11,6 +11,9 @@ class CommandRegistry:
     def __init__(self) -> None:
         self._handlers: Handlers = {}
 
+    def __contains__(self, name: str) -> bool:
+        return name in self._handlers
+
     def register(
         self,
         name: str,

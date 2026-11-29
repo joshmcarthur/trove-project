@@ -31,6 +31,7 @@ class PluginRegistry:
     def __init__(self, trove: Trove) -> None:
         self.trove = trove
         self.plugins: dict[str, LoadedPlugin] = {}
+        self.loading_domain: str | None = None
 
     def load(
         self, plugin_dirs: Collection[str | Path] | None = None
@@ -59,7 +60,10 @@ class PluginRegistry:
 
             snapshot = self.trove._snapshot_registrations()
             try:
-                load_module().setup(self.trove, entry or ConfigEntry(domain=domain))
+                self.loading_domain = domain
+                instance = load_module().setup(
+                    self.trove, entry or ConfigEntry(domain=domain)
+                )
             except Exception as exc:
                 self.trove._restore_registrations(snapshot)
                 if manifest.kind == "core":
@@ -68,7 +72,10 @@ class PluginRegistry:
                 plugin.status, plugin.error = "failed", repr(exc)
                 log.exception("plugin %s failed to load; disabled", domain)
             else:
+                plugin.instance = instance
                 plugin.status, plugin.error = "loaded", ""
+            finally:
+                self.loading_domain = None
 
         self._check_cycles()
         return self.plugins

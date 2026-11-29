@@ -1,4 +1,3 @@
-from .auth import TokenAuth
 from .blob_store import BlobStore
 from .command_registry import CommandRegistry
 from .commands import ActivitiesListRequest, Expansion, ItemGetRequest, ItemsListRequest
@@ -21,6 +20,7 @@ from .recorder import Recorder
 from .result import Result
 from .result_link import ResultLink
 from .scheduler import Scheduler
+from .scope_error import ScopeError
 from .service_registry import ServiceRegistry
 from .services import RecordedDeriveFailure
 from .sqlite_store import SqliteStore
@@ -61,9 +61,9 @@ __all__ = [
     "Result",
     "ResultLink",
     "Scheduler",
+    "ScopeError",
     "ServiceRegistry",
     "SqliteStore",
     "Trove",
     "TransientError",
-    "TokenAuth",
 ]

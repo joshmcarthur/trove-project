@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from .context import Context
+from .scope_error import ScopeError
 
 Handler = Callable[[BaseModel, Context], Any]
 Registration = tuple[Handler, type[BaseModel], str | None]
@@ -31,6 +32,6 @@ def call_handler(
         raise KeyError(f"no handler registered for {key!r}") from error
 
     if scope is not None and scope not in context.scopes:
-        raise PermissionError(f"missing scope {scope!r}")
+        raise ScopeError(f"missing scope {scope!r}")
 
     return handler(schema.model_validate(data), context)
