@@ -1,10 +1,111 @@
+from collections.abc import Collection, Mapping
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
 from .command_registry import CommandRegistry
+from .context import Context
 from .event_bus import EventBus
+from .fact_store import FactStore
+from .memory_store import MemoryStore
+from .models import Claim, ClaimRank, Link
+from .recorder import Recorder
 from .service_registry import ServiceRegistry
+from .services import ClaimRequest, LinkRequest, RetractRequest
 
 
 class Trove:
-    def __init__(self) -> None:
+    def __init__(self, facts: FactStore | None = None) -> None:
         self.bus = EventBus()
         self.services = ServiceRegistry()
         self.commands = CommandRegistry()
+        self.facts = facts if facts is not None else MemoryStore()
+        self.types: dict[str, type[BaseModel]] = {}
+        self._register_services()
+
+    def add_type(self, name: str, model: type[BaseModel]) -> None:
+        self.types[name] = model
+
+    def validate(self, type_name: str, values: Mapping[str, Any]) -> None:
+        model = self.types.get(type_name)
+        if model is not None:
+            model.model_validate(
+                {key: value for key, value in values.items() if not key.startswith("$")}
+            )
+
+    def record(
+        self,
+        kind: str,
+        context: Context,
+        subject_id: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        cost: float | None = None,
+    ) -> Recorder:
+        return Recorder(self, kind, context, subject_id, params, cost)
+
+    def current_values(self, item_id: str) -> dict[str, Any]:
+        claims = self.facts.claims_for({item_id})
+        claims.sort(key=lambda claim: (claim.created, claim.id), reverse=True)
+        winners: dict[str, Claim] = {}
+        hidden: set[tuple[str, str]] = set()
+        for claim in claims:
+            key = (claim.path, repr(claim.value))
+            if claim.rank == ClaimRank.DEPRECATED:
+                hidden.add(key)
+                continue
+            if key in hidden:
+                continue
+            best = winners.get(claim.path)
+            if best is None or claim.rank > best.rank:
+                winners[claim.path] = claim
+        return {path: claim.value for path, claim in winners.items()}
+
+    def live_links(
+        self,
+        item_ids: Collection[str] | None = None,
+        rel: str | None = None,
+        direction: Literal["out", "in", "both"] = "both",
+    ) -> list[Link]:
+        links = self.facts.links_for(item_ids, rel, direction)
+        retracted = {link.retracts_id for link in links if link.retracts_id is not None}
+        return [
+            link
+            for link in links
+            if link.retracts_id is None and link.id not in retracted
+        ]
+
+    def successful_derives(self, agent: str, item_ids: Collection[str]) -> set[str]:
+        return self.facts.successful_derives(agent, item_ids)
+
+    def _register_services(self) -> None:
+        self.services.register("trove", "claim", self._claim, ClaimRequest, "internal")
+        self.services.register("trove", "link", self._link, LinkRequest, "internal")
+        self.services.register(
+            "trove", "retract", self._retract, RetractRequest, "internal"
+        )
+
+    def _claim(self, data: ClaimRequest, context: Context) -> Claim:
+        with self.record("claim", context, subject_id=data.item_id) as recorder:
+            claim = recorder.claim(data.item_id, data.path, data.value, data.rank)
+        return claim
+
+    def _link(self, data: LinkRequest, context: Context) -> Link:
+        with self.record("link", context, subject_id=data.source_id) as recorder:
+            link = recorder.link(data.source_id, data.target_id, data.rel)
+        return link
+
+    def _retract(self, data: RetractRequest, context: Context) -> Link:
+        with self.record("retract", context) as recorder:
+            links = self.facts.links_by_id({data.link_id})
+            if not links:
+                raise ValueError(f"link not found: {data.link_id}")
+            link = links[0]
+            if link.retracts_id is not None or not any(
+                current.id == link.id
+                for current in self.live_links({link.source_id, link.target_id})
+            ):
+                recorder.subject_id = link.source_id
+                raise ValueError(f"link is not live: {data.link_id}")
+            recorder.subject_id = link.source_id
+            retraction = recorder.retract(link)
+        return retraction

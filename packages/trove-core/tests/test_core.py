@@ -2,7 +2,17 @@ import logging
 
 import pytest
 from pydantic import BaseModel, ValidationError
-from trove import Context, Event, Trove
+from trove import (
+    Activity,
+    Blob,
+    ClaimRank,
+    Context,
+    Event,
+    Item,
+    Link,
+    MemoryStore,
+    Trove,
+)
 
 
 class Payload(BaseModel):
@@ -69,3 +79,170 @@ def test_event_bus_delivers_context_and_continues_after_listener_failure(caplog)
         context=context,
     )
     assert "event listener failed for activity_recorded" in caplog.text
+
+
+def test_append_only():
+    store = MemoryStore()
+    trove = Trove(facts=store)
+    context = Context(id="capture", agent="test")
+    with trove.record("capture", context) as recorder:
+        item = recorder.item("test")
+
+    stored = store.items_by_filter({"type": "test"})[0]
+    with pytest.raises(ValidationError):
+        stored.type = "changed"
+    assert not hasattr(store, "update")
+    assert not hasattr(store, "delete")
+    with pytest.raises(ValueError, match="activity already exists"):
+        store.append(store.activities()[0], [stored])
+    assert store.items_by_filter({"type": "test"}) == [item]
+
+
+def test_memory_store_append_is_atomic():
+    store = MemoryStore()
+    activity = Activity(kind="edit", agent="user", outcome="ok", context_id="edit")
+    item = Item(type="test", activity_id=activity.id)
+    link = Link(
+        source_id=item.id,
+        target_id="missing",
+        rel="fits",
+        activity_id=activity.id,
+    )
+
+    with pytest.raises(ValueError, match="link item does not exist"):
+        store.append(activity, [item], links=[link])
+
+    assert store.activities() == []
+    assert store.items_by_filter() == []
+
+
+def test_rank_then_recency():
+    trove = Trove()
+    context = Context(id="capture", agent="test", scopes={"internal"})
+    with trove.record("capture", context) as recorder:
+        item = recorder.item("test")
+
+    def claim(value, rank=ClaimRank.NORMAL):
+        trove.services.call(
+            "trove",
+            "claim",
+            {"item_id": item.id, "path": "base", "value": value, "rank": rank},
+            context,
+        )
+
+    with pytest.raises(PermissionError, match="internal"):
+        trove.services.call(
+            "trove",
+            "claim",
+            {"item_id": item.id, "path": "base", "value": "E14"},
+            Context(id="external", agent="test"),
+        )
+
+    claim("E14")
+    claim("E27", ClaimRank.PREFERRED)
+    claim("E14")
+    assert trove.current_values(item.id)["base"] == "E27"
+
+    claim("E27", ClaimRank.DEPRECATED)
+    assert trove.current_values(item.id)["base"] == "E14"
+
+
+def test_links_assert_and_retract():
+    trove = Trove()
+    context = Context(id="edit", agent="user", scopes={"internal"})
+    with trove.record("capture", context) as recorder:
+        source = recorder.item("capture.image")
+        target = recorder.item("capture.file")
+
+    link = trove.services.call(
+        "trove",
+        "link",
+        {"source_id": source.id, "target_id": target.id, "rel": "fits"},
+        context,
+    )
+    assert trove.live_links({source.id}, "fits", "out") == [link]
+
+    trove.services.call("trove", "retract", {"link_id": link.id}, context)
+    assert trove.live_links({source.id}, "fits", "out") == []
+    with pytest.raises(ValueError, match="link is not live"):
+        trove.services.call("trove", "retract", {"link_id": link.id}, context)
+
+
+def test_validation_rolls_back_whole_activity():
+    class Colour(BaseModel):
+        hex: str
+        share: int
+
+    store = MemoryStore()
+    trove = Trove(facts=store)
+    trove.add_type("colour", Colour)
+    context = Context(id="edit", agent="user")
+    events = []
+    seen_after_append = []
+
+    def receive(event: Event) -> None:
+        events.append(event)
+        seen_after_append.append(bool(store.activities({event.data["id"]})))
+
+    trove.bus.listen("activity_recorded", receive)
+    before = len(store.activities())
+    with pytest.raises(ValidationError):
+        with trove.record("edit", context) as recorder:
+            item = recorder.item("colour")
+            recorder.claim(item, "hex", 123)
+            recorder.claim(item, "share", "lots")
+
+    activities = store.activities()
+    assert len(activities) == before + 1
+    assert activities[-1].outcome == "failed"
+    assert store.items_by_filter({"type": "colour"}) == []
+    assert store.claims_for({item.id}) == []
+    assert len(events) == 1
+    assert events[0].data == {
+        "id": activities[-1].id,
+        "kind": "edit",
+        "agent": "user",
+        "outcome": "failed",
+        "touched_item_ids": [item.id],
+    }
+    assert seen_after_append == [True]
+
+
+def test_activity_stores_context_parent_and_successful_derives():
+    trove = Trove()
+    parent = Context(id="ingest", agent="user")
+    with trove.record("capture", parent) as recorder:
+        item = recorder.item("capture.image")
+
+    context = Context(
+        id="derive",
+        agent="agent@1",
+        scopes={"internal"},
+        parent_id=parent.id,
+    )
+    events = []
+    trove.bus.listen("activity_recorded", events.append)
+    with trove.record("derive", context, subject_id=item.id):
+        pass
+
+    activity = trove.facts.activities({events[0].data["id"]})[0]
+    assert (activity.context_id, activity.parent_id) == ("derive", "ingest")
+    assert trove.successful_derives("agent@1", {item.id}) == {item.id}
+    assert events[0].context == context
+
+
+def test_memory_store_batches_item_and_blob_queries():
+    store = MemoryStore()
+    trove = Trove(facts=store)
+    context = Context(id="capture", agent="test")
+    with trove.record("capture", context) as recorder:
+        first = recorder.item("capture.image")
+        second = recorder.item("capture.file")
+        recorder.add_blob(Blob(sha256="abc", size=3, content_type="image/png"))
+
+    expected = sorted([first, second], key=lambda item: item.id)
+    assert (
+        store.items_by_filter({"type": ["capture.image", "capture.file"]}) == expected
+    )
+    assert store.items_by_filter(after_id=expected[0].id, limit=1) == expected[1:]
+    assert store.blobs_by_sha({"abc"})[0].content_type == "image/png"
