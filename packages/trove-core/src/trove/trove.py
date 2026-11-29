@@ -3,8 +3,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from .auth import TokenAuth
 from .blob_store import BlobStore
 from .command_registry import CommandRegistry
+from .config_store import ConfigStore
 from .context import Context
 from .event_bus import EventBus
 from .fact_store import FactStore
@@ -18,13 +20,18 @@ from .services import ClaimRequest, LinkRequest, RetractRequest
 
 class Trove:
     def __init__(
-        self, facts: FactStore | None = None, blobs: BlobStore | None = None
+        self,
+        facts: FactStore | None = None,
+        blobs: BlobStore | None = None,
+        config: ConfigStore | None = None,
     ) -> None:
         self.bus = EventBus()
         self.services = ServiceRegistry()
         self.commands = CommandRegistry()
         self.facts = facts if facts is not None else MemoryStore()
         self.blobs = blobs if blobs is not None else MemoryBlobs()
+        self.config = config if config is not None else ConfigStore()
+        self.auth = TokenAuth(self.config)
         self.types: dict[str, type[BaseModel]] = {}
         self._register_services()
 

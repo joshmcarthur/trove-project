@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Literal
 
+from .migration_runner import apply_migrations
 from .models import Activity, Blob, Claim, ClaimRank, Item, Link
 
 
@@ -423,42 +424,8 @@ class SqliteStore:
             self._connection.close()
 
     def _migrate(self) -> None:
-        directory = files("trove").joinpath("migrations")
-        migrations = sorted(
-            (
-                resource
-                for resource in directory.iterdir()
-                if resource.name.endswith(".sql")
-            ),
-            key=lambda resource: resource.name,
-        )
-        if not migrations:
-            raise RuntimeError("no SQLite migrations found")
         with self._lock:
-            version = self._connection.execute("PRAGMA user_version").fetchone()[0]
-            latest = int(migrations[-1].name[:4])
-            if version > latest:
-                raise RuntimeError(f"database version {version} is newer than {latest}")
-            for migration in migrations:
-                migration_version = int(migration.name[:4])
-                if migration_version <= version:
-                    continue
-                if migration_version != version + 1:
-                    raise RuntimeError(
-                        f"missing SQLite migration after version {version}"
-                    )
-                script = migration.read_text()
-                try:
-                    self._connection.executescript(
-                        "BEGIN IMMEDIATE;\n"
-                        + script
-                        + f"\nPRAGMA user_version = {migration_version};\nCOMMIT;"
-                    )
-                except Exception:
-                    if self._connection.in_transaction:
-                        self._connection.rollback()
-                    raise
-                version = migration_version
+            apply_migrations(self._connection, files("trove").joinpath("migrations"))
 
 
 def _datetime(value: str) -> datetime:

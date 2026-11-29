@@ -9,6 +9,9 @@ dependencies = [
     "waitress>=3",
 ]
 
+[project.scripts]
+trove = "trove.cli:main"
+
 [dependency-groups]
 dev = ["pytest"]
 
