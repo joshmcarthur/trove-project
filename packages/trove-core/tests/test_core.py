@@ -1,18 +1,32 @@
 import logging
+import sqlite3
 
 import pytest
 from pydantic import BaseModel, ValidationError
 from trove import (
     Activity,
-    Blob,
+    Claim,
     ClaimRank,
     Context,
     Event,
     Item,
     Link,
     MemoryStore,
+    SqliteStore,
     Trove,
 )
+
+
+@pytest.fixture(params=("memory", "sqlite"))
+def fact_store(request, tmp_path):
+    if request.param == "memory":
+        yield MemoryStore()
+    else:
+        store = SqliteStore(tmp_path / "data.sqlite3")
+        try:
+            yield store
+        finally:
+            store.close()
 
 
 class Payload(BaseModel):
@@ -81,25 +95,48 @@ def test_event_bus_delivers_context_and_continues_after_listener_failure(caplog)
     assert "event listener failed for activity_recorded" in caplog.text
 
 
-def test_append_only():
-    store = MemoryStore()
+def test_append_only(fact_store):
+    store = fact_store
     trove = Trove(facts=store)
     context = Context(id="capture", agent="test")
     with trove.record("capture", context) as recorder:
         item = recorder.item("test")
+        target = recorder.item("test")
+        claim = recorder.claim(item, "value", "test")
+        link = recorder.link(item, target, "related")
+        sha = recorder.blob(b"blob", "application/octet-stream")
 
     stored = store.items_by_filter({"type": "test"})[0]
     with pytest.raises(ValidationError):
         stored.type = "changed"
     assert not hasattr(store, "update")
     assert not hasattr(store, "delete")
-    with pytest.raises(ValueError, match="activity already exists"):
+    if isinstance(store, SqliteStore):
+        fact_keys = (
+            ("trove_activity", "id", store.activities()[0].id),
+            ("trove_item", "id", stored.id),
+            ("trove_claim", "id", claim.id),
+            ("trove_link", "id", link.id),
+            ("trove_blob", "sha256", sha),
+        )
+        for table, key, value in fact_keys:
+            with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                store._connection.execute(
+                    f"UPDATE {table} SET {key} = {key} WHERE {key} = ?", (value,)
+                )
+            with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                store._connection.execute(
+                    f"DELETE FROM {table} WHERE {key} = ?", (value,)
+                )
+    with pytest.raises((ValueError, sqlite3.IntegrityError)):
         store.append(store.activities()[0], [stored])
-    assert store.items_by_filter({"type": "test"}) == [item]
+    assert store.items_by_filter({"type": "test"}) == sorted(
+        [item, target], key=lambda value: value.id
+    )
 
 
-def test_memory_store_append_is_atomic():
-    store = MemoryStore()
+def test_store_append_is_atomic(fact_store):
+    store = fact_store
     activity = Activity(kind="edit", agent="user", outcome="ok", context_id="edit")
     item = Item(type="test", activity_id=activity.id)
     link = Link(
@@ -116,8 +153,50 @@ def test_memory_store_append_is_atomic():
     assert store.items_by_filter() == []
 
 
-def test_rank_then_recency():
-    trove = Trove()
+def test_store_validates_activity_and_retraction_facts(fact_store):
+    store = fact_store
+    trove = Trove(facts=store)
+    context = Context(id="capture", agent="test")
+    with trove.record("capture", context) as recorder:
+        source = recorder.item("test")
+        target = recorder.item("test")
+        link = recorder.link(source, target, "fits")
+
+    mismatched = Activity(kind="edit", agent="test", outcome="ok", context_id="edit")
+    with pytest.raises(ValueError, match="fact activity id"):
+        store.append(
+            mismatched,
+            claims=[
+                Claim(
+                    id="claim-id",
+                    item_id=source.id,
+                    activity_id="different-activity",
+                    path="value",
+                    value="invalid",
+                )
+            ],
+        )
+
+    invalid_retraction_activity = Activity(
+        kind="retract", agent="test", outcome="ok", context_id="retract"
+    )
+    invalid_retraction = Link(
+        source_id=source.id,
+        target_id=target.id,
+        rel="wrong",
+        activity_id=invalid_retraction_activity.id,
+        retracts_id=link.id,
+    )
+    with pytest.raises(
+        ValueError, match="retracted link does not exist or does not match"
+    ):
+        store.append(invalid_retraction_activity, links=[invalid_retraction])
+
+    assert store.activities({mismatched.id, invalid_retraction_activity.id}) == []
+
+
+def test_rank_then_recency(fact_store):
+    trove = Trove(facts=fact_store)
     context = Context(id="capture", agent="test", scopes={"internal"})
     with trove.record("capture", context) as recorder:
         item = recorder.item("test")
@@ -147,8 +226,8 @@ def test_rank_then_recency():
     assert trove.current_values(item.id)["base"] == "E14"
 
 
-def test_links_assert_and_retract():
-    trove = Trove()
+def test_links_assert_and_retract(fact_store):
+    trove = Trove(facts=fact_store)
     context = Context(id="edit", agent="user", scopes={"internal"})
     with trove.record("capture", context) as recorder:
         source = recorder.item("capture.image")
@@ -168,12 +247,12 @@ def test_links_assert_and_retract():
         trove.services.call("trove", "retract", {"link_id": link.id}, context)
 
 
-def test_validation_rolls_back_whole_activity():
+def test_validation_rolls_back_whole_activity(fact_store):
     class Colour(BaseModel):
         hex: str
         share: int
 
-    store = MemoryStore()
+    store = fact_store
     trove = Trove(facts=store)
     trove.add_type("colour", Colour)
     context = Context(id="edit", agent="user")
@@ -208,8 +287,8 @@ def test_validation_rolls_back_whole_activity():
     assert seen_after_append == [True]
 
 
-def test_activity_stores_context_parent_and_successful_derives():
-    trove = Trove()
+def test_activity_stores_context_parent_and_successful_derives(fact_store):
+    trove = Trove(facts=fact_store)
     parent = Context(id="ingest", agent="user")
     with trove.record("capture", parent) as recorder:
         item = recorder.item("capture.image")
@@ -231,18 +310,21 @@ def test_activity_stores_context_parent_and_successful_derives():
     assert events[0].context == context
 
 
-def test_memory_store_batches_item_and_blob_queries():
-    store = MemoryStore()
+def test_store_batches_item_and_blob_queries(fact_store):
+    store = fact_store
     trove = Trove(facts=store)
     context = Context(id="capture", agent="test")
     with trove.record("capture", context) as recorder:
         first = recorder.item("capture.image")
         second = recorder.item("capture.file")
-        recorder.add_blob(Blob(sha256="abc", size=3, content_type="image/png"))
+        recorder.blob(b"abc", "image/png")
 
     expected = sorted([first, second], key=lambda item: item.id)
     assert (
         store.items_by_filter({"type": ["capture.image", "capture.file"]}) == expected
     )
     assert store.items_by_filter(after_id=expected[0].id, limit=1) == expected[1:]
-    assert store.blobs_by_sha({"abc"})[0].content_type == "image/png"
+    import hashlib
+
+    sha = hashlib.sha256(b"abc").hexdigest()
+    assert store.blobs_by_sha({sha})[0].content_type == "image/png"

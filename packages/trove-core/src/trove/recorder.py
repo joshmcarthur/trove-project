@@ -33,7 +33,7 @@ class Recorder:
         self._items: list[Item] = []
         self._claims: list[Claim] = []
         self._links: list[Link] = []
-        self._blobs: list[Blob] = []
+        self._blobs: dict[str, Blob] = {}
         self._closed = False
 
     def __enter__(self) -> Recorder:
@@ -103,15 +103,23 @@ class Recorder:
         self._links.append(retraction)
         return retraction
 
-    def add_blob(self, blob: Blob) -> None:
+    def blob(self, data: bytes, content_type: str) -> str:
         self._ensure_open()
-        self._blobs.append(blob)
+        sha = self.trove.blobs.write(data, content_type)
+        self._blobs.setdefault(
+            sha, Blob(sha256=sha, size=len(data), content_type=content_type)
+        )
+        return sha
 
     def _commit(self) -> None:
         self._validate_claims()
         activity = self._activity("ok", None, self.subject_id)
         self.trove.facts.append(
-            activity, self._items, self._claims, self._links, self._blobs
+            activity,
+            self._items,
+            self._claims,
+            self._links,
+            tuple(self._blobs.values()),
         )
         self._fire(activity)
 
