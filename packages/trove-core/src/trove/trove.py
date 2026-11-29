@@ -1,5 +1,7 @@
 import fnmatch
+from collections import defaultdict
 from collections.abc import Collection, Mapping
+from functools import partial
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -8,10 +10,19 @@ from ._registry import Handlers
 from .auth import TokenAuth
 from .blob_store import BlobStore
 from .command_registry import CommandRegistry
+from .commands import (
+    ActivitiesListRequest,
+    ItemGetRequest,
+    ItemsListRequest,
+    activities_list,
+    item_get,
+    items_list,
+)
 from .config_store import ConfigStore
 from .context import Context
 from .event_bus import EventBus
 from .fact_store import FactStore
+from .fact_store import timestamp_key as _timestamp_key
 from .memory_blobs import MemoryBlobs
 from .memory_store import MemoryStore
 from .models import Claim, ClaimRank, Link
@@ -40,6 +51,7 @@ class Trove:
         self.processors: dict[str, Processor] = {}
         self.registry = PluginRegistry(self)
         self._register_services()
+        self._register_commands()
 
     def add_type(self, name: str, model: type[BaseModel]) -> None:
         self.types[name] = model
@@ -112,21 +124,31 @@ class Trove:
         return Recorder(self, kind, context, subject_id, params, cost)
 
     def current_values(self, item_id: str) -> dict[str, Any]:
-        claims = self.facts.claims_for({item_id})
-        claims.sort(key=lambda claim: (claim.created, claim.id), reverse=True)
-        winners: dict[str, Claim] = {}
-        hidden: set[tuple[str, str]] = set()
+        return self.current_values_for({item_id})[item_id]
+
+    def current_values_for(
+        self, item_ids: Collection[str]
+    ) -> dict[str, dict[str, Any]]:
+        claims = self.facts.claims_for(item_ids)
+        claims.sort(
+            key=lambda claim: (_timestamp_key(claim.created), claim.id), reverse=True
+        )
+        winners: dict[str, dict[str, Claim]] = defaultdict(dict)
+        hidden: dict[str, set[tuple[str, str]]] = defaultdict(set)
         for claim in claims:
             key = (claim.path, repr(claim.value))
             if claim.rank == ClaimRank.DEPRECATED:
-                hidden.add(key)
+                hidden[claim.item_id].add(key)
                 continue
-            if key in hidden:
+            if key in hidden[claim.item_id]:
                 continue
-            best = winners.get(claim.path)
+            best = winners[claim.item_id].get(claim.path)
             if best is None or claim.rank > best.rank:
-                winners[claim.path] = claim
-        return {path: claim.value for path, claim in winners.items()}
+                winners[claim.item_id][claim.path] = claim
+        return {
+            item_id: {path: claim.value for path, claim in winners[item_id].items()}
+            for item_id in item_ids
+        }
 
     def live_links(
         self,
@@ -150,6 +172,20 @@ class Trove:
         self.services.register("trove", "link", self._link, LinkRequest, "internal")
         self.services.register(
             "trove", "retract", self._retract, RetractRequest, "internal"
+        )
+
+    def _register_commands(self) -> None:
+        self.commands.register(
+            "items/list", partial(items_list, self), ItemsListRequest, "read:all"
+        )
+        self.commands.register(
+            "item/get", partial(item_get, self), ItemGetRequest, "read:all"
+        )
+        self.commands.register(
+            "activities/list",
+            partial(activities_list, self),
+            ActivitiesListRequest,
+            "read:all",
         )
 
     def _claim(self, data: ClaimRequest, context: Context) -> Claim:

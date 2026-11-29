@@ -1,8 +1,11 @@
+import fnmatch
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
+from datetime import datetime
 from threading import Lock
 from typing import Literal
 
+from .fact_store import timestamp_key
 from .models import Activity, Blob, Claim, Item, Link
 
 
@@ -122,6 +125,141 @@ class MemoryStore:
             ]
             items.sort(key=lambda item: item.id)
             return deepcopy(items[:limit])
+
+    def page_items(
+        self,
+        ids: Collection[str] | None,
+        include_types: Sequence[str],
+        exclude_types: Sequence[str],
+        roots_only: bool,
+        after: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[Item]:
+        selected = None if ids is None else set(ids)
+        cursor = None if after is None else (timestamp_key(after[0]), after[1])
+        with self._lock:
+            retracted = {
+                link.retracts_id
+                for link in self._links.values()
+                if link.retracts_id is not None
+            }
+            children = {
+                link.source_id
+                for link in self._links.values()
+                if link.rel == "derived_from"
+                and link.retracts_id is None
+                and link.id not in retracted
+            }
+            items = [
+                item
+                for item in self._items.values()
+                if (selected is None or item.id in selected)
+                and (
+                    not include_types
+                    or any(fnmatch.fnmatch(item.type, glob) for glob in include_types)
+                )
+                and not any(fnmatch.fnmatch(item.type, glob) for glob in exclude_types)
+                and (not roots_only or item.id not in children)
+                and (cursor is None or (timestamp_key(item.created), item.id) < cursor)
+            ]
+            items.sort(
+                key=lambda item: (timestamp_key(item.created), item.id), reverse=True
+            )
+            return deepcopy(items[:limit])
+
+    def page_activities(
+        self,
+        kind: str | None,
+        agent: str | None,
+        item_ids: Collection[str] | None,
+        after: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[Activity]:
+        selected = None if item_ids is None else set(item_ids)
+        cursor = None if after is None else (timestamp_key(after[0]), after[1])
+        with self._lock:
+            matching = None
+            if selected is not None:
+                matching = {
+                    item.activity_id
+                    for item in self._items.values()
+                    if item.id in selected
+                }
+                matching.update(
+                    claim.activity_id
+                    for claim in self._claims.values()
+                    if claim.item_id in selected
+                )
+                matching.update(
+                    link.activity_id
+                    for link in self._links.values()
+                    if link.source_id in selected or link.target_id in selected
+                )
+            activities = [
+                activity
+                for activity in self._activities.values()
+                if (kind is None or activity.kind == kind)
+                and (agent is None or activity.agent == agent)
+                and (matching is None or activity.id in matching)
+                and (
+                    cursor is None
+                    or (timestamp_key(activity.ended), activity.id) < cursor
+                )
+            ]
+            activities.sort(
+                key=lambda activity: (timestamp_key(activity.ended), activity.id),
+                reverse=True,
+            )
+            return deepcopy(activities[:limit])
+
+    def activity_touches(self, activity_ids: Collection[str]) -> dict[str, set[str]]:
+        with self._lock:
+            return self._activity_touches(activity_ids)
+
+    def _activity_touches(self, activity_ids: Collection[str]) -> dict[str, set[str]]:
+        result = {activity_id: set() for activity_id in activity_ids}
+        for item in self._items.values():
+            if item.activity_id in result:
+                result[item.activity_id].add(item.id)
+        for claim in self._claims.values():
+            if claim.activity_id in result:
+                result[claim.activity_id].add(claim.item_id)
+        for link in self._links.values():
+            if link.activity_id in result:
+                result[link.activity_id].update((link.source_id, link.target_id))
+        return result
+
+    def activities_for_items(
+        self, item_ids: Collection[str]
+    ) -> list[tuple[str, Activity]]:
+        selected = set(item_ids)
+        if not selected:
+            return []
+        with self._lock:
+            pairs = {
+                (item.id, item.activity_id)
+                for item in self._items.values()
+                if item.id in selected
+            }
+            pairs.update(
+                (claim.item_id, claim.activity_id)
+                for claim in self._claims.values()
+                if claim.item_id in selected
+            )
+            for link in self._links.values():
+                if link.source_id in selected:
+                    pairs.add((link.source_id, link.activity_id))
+                if link.target_id in selected:
+                    pairs.add((link.target_id, link.activity_id))
+            for activity in self._activities.values():
+                if activity.subject_id is not None and activity.subject_id in selected:
+                    pairs.add((activity.subject_id, activity.id))
+            return deepcopy(
+                [
+                    (item_id, self._activities[activity_id])
+                    for item_id, activity_id in pairs
+                ]
+            )
 
     def claims_for(self, item_ids: Collection[str]) -> list[Claim]:
         selected = set(item_ids)

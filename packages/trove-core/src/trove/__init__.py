@@ -1,6 +1,7 @@
 from .auth import TokenAuth
 from .blob_store import BlobStore
 from .command_registry import CommandRegistry
+from .commands import ActivitiesListRequest, Expansion, ItemGetRequest, ItemsListRequest
 from .config_store import ConfigStore
 from .context import Context
 from .event import Event
@@ -21,6 +22,7 @@ from .trove import Trove
 
 __all__ = [
     "Activity",
+    "ActivitiesListRequest",
     "Blob",
     "BlobStore",
     "Claim",
@@ -31,9 +33,12 @@ __all__ = [
     "Context",
     "Event",
     "EventBus",
+    "Expansion",
     "FileBlobs",
     "FactStore",
     "Item",
+    "ItemGetRequest",
+    "ItemsListRequest",
     "Link",
     "LoadedPlugin",
     "MemoryBlobs",

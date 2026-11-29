@@ -1,3 +1,4 @@
+import fnmatch
 import json
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
@@ -7,6 +8,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Literal
 
+from .fact_store import timestamp_key
 from .migration_runner import apply_migrations
 from .models import Activity, Blob, Claim, ClaimRank, Item, Link
 
@@ -20,6 +22,10 @@ class SqliteStore:
             self.path, check_same_thread=False, isolation_level=None
         )
         self._connection.row_factory = sqlite3.Row
+        self._connection.create_function("trove_match", 2, fnmatch.fnmatch)
+        self._connection.create_function(
+            "trove_timestamp", 1, lambda value: timestamp_key(_datetime(value))
+        )
         self._lock = Lock()
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA journal_mode = WAL")
@@ -294,6 +300,149 @@ class SqliteStore:
             ).fetchall()
         return [_item(row) for row in rows]
 
+    def page_items(
+        self,
+        ids: Collection[str] | None,
+        include_types: Sequence[str],
+        exclude_types: Sequence[str],
+        roots_only: bool,
+        after: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[Item]:
+        conditions = []
+        parameters: list[object] = []
+        if ids is not None:
+            ids = tuple(ids)
+            if not ids:
+                return []
+            conditions.append(f"i.id IN ({', '.join('?' for _ in ids)})")
+            parameters.extend(ids)
+        if include_types:
+            conditions.append(
+                f"({' OR '.join('trove_match(i.type, ?)' for _ in include_types)})"
+            )
+            parameters.extend(include_types)
+        if exclude_types:
+            conditions.append(
+                f"NOT ({' OR '.join('trove_match(i.type, ?)' for _ in exclude_types)})"
+            )
+            parameters.extend(exclude_types)
+        if roots_only:
+            conditions.append(
+                """
+                i.id NOT IN (
+                    SELECT l.source_id FROM trove_link l
+                    WHERE l.rel = 'derived_from'
+                      AND l.retracts_id IS NULL
+                      AND l.id NOT IN (
+                          SELECT r.retracts_id FROM trove_link r
+                          WHERE r.retracts_id IS NOT NULL
+                      )
+                )
+                """
+            )
+        if after is not None:
+            conditions.append("(trove_timestamp(i.created), i.id) < (?, ?)")
+            parameters.extend((timestamp_key(after[0]), after[1]))
+        parameters.append(limit)
+        where = " AND ".join(conditions) if conditions else "1"
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                SELECT i.id, i.type, i.activity_id, i.created
+                FROM trove_item i
+                WHERE {where}
+                ORDER BY trove_timestamp(i.created) DESC, i.id DESC
+                LIMIT ?
+                """,
+                parameters,
+            ).fetchall()
+        return [_item(row) for row in rows]
+
+    def page_activities(
+        self,
+        kind: str | None,
+        agent: str | None,
+        item_ids: Collection[str] | None,
+        after: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[Activity]:
+        conditions = []
+        parameters: list[object] = []
+        if kind is not None:
+            conditions.append("a.kind = ?")
+            parameters.append(kind)
+        if agent is not None:
+            conditions.append("a.agent = ?")
+            parameters.append(agent)
+        if item_ids is not None:
+            item_ids = tuple(item_ids)
+            if not item_ids:
+                return []
+            conditions.append(
+                "a.id IN (SELECT t.activity_id FROM touches t "
+                f"WHERE t.item_id IN ({', '.join('?' for _ in item_ids)}))"
+            )
+            parameters.extend(item_ids)
+        if after is not None:
+            conditions.append("(trove_timestamp(a.ended), a.id) < (?, ?)")
+            parameters.extend((timestamp_key(after[0]), after[1]))
+        parameters.append(limit)
+        where = " AND ".join(conditions) if conditions else "1"
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                WITH touches AS ({_TOUCHES})
+                SELECT a.* FROM trove_activity a
+                WHERE {where}
+                ORDER BY trove_timestamp(a.ended) DESC, a.id DESC
+                LIMIT ?
+                """,
+                parameters,
+            ).fetchall()
+        return [_activity(row) for row in rows]
+
+    def activity_touches(self, activity_ids: Collection[str]) -> dict[str, set[str]]:
+        ids = tuple(activity_ids)
+        result = {activity_id: set() for activity_id in ids}
+        if not ids:
+            return result
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                WITH touches AS ({_TOUCHES})
+                SELECT activity_id, item_id FROM touches
+                WHERE activity_id IN ({", ".join("?" for _ in ids)})
+                """,
+                ids,
+            ).fetchall()
+        for row in rows:
+            result[row["activity_id"]].add(row["item_id"])
+        return result
+
+    def activities_for_items(
+        self, item_ids: Collection[str]
+    ) -> list[tuple[str, Activity]]:
+        ids = tuple(item_ids)
+        if not ids:
+            return []
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                WITH touches AS (
+                    {_TOUCHES}
+                    UNION ALL
+                    SELECT id AS activity_id, subject_id AS item_id
+                    FROM trove_activity WHERE subject_id IS NOT NULL
+                )
+                SELECT DISTINCT t.item_id, a.*
+                FROM touches t JOIN trove_activity a ON a.id = t.activity_id
+                WHERE t.item_id IN ({", ".join("?" for _ in ids)})
+                """,
+                ids,
+            ).fetchall()
+        return [(row["item_id"], _activity(row)) for row in rows]
+
     def claims_for(self, item_ids: Collection[str]) -> list[Claim]:
         ids = tuple(item_ids)
         if not ids:
@@ -426,6 +575,14 @@ class SqliteStore:
     def _migrate(self) -> None:
         with self._lock:
             apply_migrations(self._connection, files("trove").joinpath("migrations"))
+
+
+_TOUCHES = """
+    SELECT activity_id, id AS item_id FROM trove_item
+    UNION ALL SELECT activity_id, item_id FROM trove_claim
+    UNION ALL SELECT activity_id, source_id AS item_id FROM trove_link
+    UNION ALL SELECT activity_id, target_id AS item_id FROM trove_link
+"""
 
 
 def _datetime(value: str) -> datetime:
