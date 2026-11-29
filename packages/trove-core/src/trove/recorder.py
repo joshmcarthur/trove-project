@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from .models import Activity, Blob, Claim, ClaimRank, Item, Link
 from .models.ids import new_id, utc_now
@@ -10,6 +10,12 @@ from .models.ids import new_id, utc_now
 if TYPE_CHECKING:
     from .context import Context
     from .trove import Trove
+
+
+class WriteLock(Protocol):
+    def acquire(self) -> bool: ...
+
+    def release(self) -> None: ...
 
 
 class Recorder:
@@ -22,6 +28,8 @@ class Recorder:
         params: Mapping[str, Any] | None = None,
         cost: float | None = None,
         failure_params: Mapping[str, Any] | None = None,
+        *,
+        write_lock: WriteLock | None = None,
     ) -> None:
         self.trove = trove
         self.kind = kind
@@ -29,6 +37,8 @@ class Recorder:
         self.subject_id = subject_id
         self.params = dict(params or {})
         self.failure_params = dict(failure_params or {})
+        self.write_lock = write_lock
+        self._write_lock_acquired = False
         self.cost = cost
         self.started = utc_now()
         self._activity_id = new_id()
@@ -42,6 +52,9 @@ class Recorder:
     def __enter__(self) -> Recorder:
         if self._closed:
             raise RuntimeError("record is already closed")
+        if self.write_lock is not None:
+            self.write_lock.acquire()
+            self._write_lock_acquired = True
         return self
 
     def __exit__(self, exc_type, exc_value, _traceback) -> bool:
@@ -49,13 +62,21 @@ class Recorder:
             raise RuntimeError("record is already closed")
         self._closed = True
         if exc_value is not None:
-            self._record_failure(exc_value)
+            try:
+                self._record_failure(exc_value)
+            finally:
+                self._release_write_lock()
             return False
         try:
             self._commit()
         except Exception as error:
-            self._record_failure(error)
+            try:
+                self._record_failure(error)
+            finally:
+                self._release_write_lock()
             raise
+        finally:
+            self._release_write_lock()
         return False
 
     def item(self, type_name: str) -> Item:
@@ -124,6 +145,7 @@ class Recorder:
             self._links,
             tuple(self._blobs.values()),
         )
+        self._release_write_lock()
         self._fire(activity)
 
     def _validate_claims(self) -> None:
@@ -145,7 +167,13 @@ class Recorder:
         )
         self.trove.facts.append(activity)
         self.failure_recorded = True
+        self._release_write_lock()
         self._fire(activity)
+
+    def _release_write_lock(self) -> None:
+        if self._write_lock_acquired:
+            self._write_lock_acquired = False
+            self.write_lock.release()
 
     def _activity(
         self,
