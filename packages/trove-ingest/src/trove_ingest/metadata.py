@@ -79,7 +79,7 @@ def _is_video(data: bytes, content_type: str) -> bool:
     if major_brand in _HEIF_BRANDS:
         return False
     video = major_brand in _VIDEO_BRANDS
-    for offset in range(16, min(size, 4096) - 3, 4):
+    for offset in range(16, size - 3, 4):
         brand = data[offset : offset + 4]
         if brand in _HEIF_BRANDS:
             return False
