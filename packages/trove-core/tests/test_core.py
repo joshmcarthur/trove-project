@@ -328,3 +328,33 @@ def test_store_batches_item_and_blob_queries(fact_store):
 
     sha = hashlib.sha256(b"abc").hexdigest()
     assert store.blobs_by_sha({sha})[0].content_type == "image/png"
+
+
+def test_store_item_batches(fact_store):
+    trove = Trove(facts=fact_store)
+    assert list(fact_store.item_batches(2)) == []
+    with trove.record("capture", Context(id="capture", agent="test")) as recorder:
+        items = [recorder.item("capture.image") for _ in range(5)]
+    batches = list(fact_store.item_batches(2))
+    assert [len(batch) for batch in batches] == [2, 2, 1]
+    assert [item.id for batch in batches for item in batch] == sorted(
+        item.id for item in items
+    )
+    for invalid in (0, -1, True, 1.5):
+        with pytest.raises(ValueError, match="batch_size"):
+            list(fact_store.item_batches(invalid))
+
+
+def test_memory_item_batches_use_one_snapshot():
+    store = MemoryStore()
+    trove = Trove(facts=store)
+    context = Context(id="capture", agent="test")
+    with trove.record("capture", context) as recorder:
+        original = [recorder.item("capture.image") for _ in range(3)]
+    batches = store.item_batches(1)
+    first = next(batches)
+    with trove.record("capture", context) as recorder:
+        added = recorder.item("capture.image")
+    result = first + [item for batch in batches for item in batch]
+    assert [item.id for item in result] == sorted(item.id for item in original)
+    assert added.id not in {item.id for item in result}

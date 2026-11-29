@@ -21,12 +21,14 @@ class Recorder:
         subject_id: str | None = None,
         params: Mapping[str, Any] | None = None,
         cost: float | None = None,
+        failure_params: Mapping[str, Any] | None = None,
     ) -> None:
         self.trove = trove
         self.kind = kind
         self.context = context
         self.subject_id = subject_id
         self.params = dict(params or {})
+        self.failure_params = dict(failure_params or {})
         self.cost = cost
         self.started = utc_now()
         self._activity_id = new_id()
@@ -35,6 +37,7 @@ class Recorder:
         self._links: list[Link] = []
         self._blobs: dict[str, Blob] = {}
         self._closed = False
+        self.failure_recorded = False
 
     def __enter__(self) -> Recorder:
         if self._closed:
@@ -137,7 +140,11 @@ class Recorder:
         ):
             subject_id = None
         activity = self._activity("failed", repr(error)[:4000], subject_id)
+        activity = activity.model_copy(
+            update={"params": {**self.params, **self.failure_params}}
+        )
         self.trove.facts.append(activity)
+        self.failure_recorded = True
         self._fire(activity)
 
     def _activity(

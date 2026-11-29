@@ -127,8 +127,9 @@ class Trove:
         subject_id: str | None = None,
         params: Mapping[str, Any] | None = None,
         cost: float | None = None,
+        failure_params: Mapping[str, Any] | None = None,
     ) -> Recorder:
-        return Recorder(self, kind, context, subject_id, params, cost)
+        return Recorder(self, kind, context, subject_id, params, cost, failure_params)
 
     def current_values(self, item_id: str) -> dict[str, Any]:
         return self.current_values_for({item_id})[item_id]

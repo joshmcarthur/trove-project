@@ -22,6 +22,7 @@ from .result import Result
 from .result_link import ResultLink
 from .scheduler import Scheduler
 from .service_registry import ServiceRegistry
+from .services import RecordedDeriveFailure
 from .sqlite_store import SqliteStore
 from .transient_error import TransientError
 from .trove import Trove
@@ -56,6 +57,7 @@ __all__ = [
     "ProcessorContext",
     "REGISTRY",
     "Recorder",
+    "RecordedDeriveFailure",
     "Result",
     "ResultLink",
     "Scheduler",

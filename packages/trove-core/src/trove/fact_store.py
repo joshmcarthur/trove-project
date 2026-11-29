@@ -1,4 +1,4 @@
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
@@ -27,6 +27,8 @@ class FactStore(Protocol):
         after_id: str | None = None,
         limit: int = 100,
     ) -> list[Item]: ...
+
+    def item_batches(self, batch_size: int) -> Iterator[list[Item]]: ...
 
     def page_items(
         self,

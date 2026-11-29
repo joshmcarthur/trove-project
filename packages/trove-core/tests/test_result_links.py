@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from trove import Context, Emit, MemoryStore, Result, ResultLink, SqliteStore, Trove
+from trove.services import RecordedDeriveFailure
 
 
 @pytest.fixture(params=("memory", "sqlite"))
@@ -59,13 +60,14 @@ def test_missing_emitted_link_target_rolls_back():
     with trove.record("capture", Context(id="capture", agent="test")) as recorder:
         lamp = recorder.item("capture.image")
     result = Result(links=[ResultLink(Emit("bulb", "missing"), lamp, "fits")])
-    with pytest.raises(ValueError, match="was not emitted"):
+    with pytest.raises(RecordedDeriveFailure, match="was not emitted") as failure:
         trove.services.call(
             "trove",
             "derive_result",
             {"item_id": lamp.id, "processor_name": "fitter", "result": result},
             Context(id="derive", agent="fitter@1", scopes={"internal"}),
         )
+    assert isinstance(failure.value.__cause__, ValueError)
     assert trove.facts.items_by_filter({"type": "bulb"}) == []
     assert trove.live_links() == []
     assert len([a for a in trove.facts.activities() if a.outcome == "failed"]) == 1

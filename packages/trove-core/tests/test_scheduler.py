@@ -78,6 +78,21 @@ def invalid(item, ctx):
     return Result(emits=[Emit("colour", "bad", {"hex": 1})])
 
 
+def invalid_with_retry_params(item, ctx):
+    return Result(
+        emits=[Emit("colour", "bad", {"hex": 1})],
+        params={"__trove_retry": {"transient": True, "delay": 0}, "kept": "value"},
+    )
+
+
+def invalid_request(item, ctx):
+    return Result(claims="not a dictionary")
+
+
+def success_with_retry_params(item, ctx):
+    return Result(params={"__trove_retry": {"transient": True}, "kept": "value"})
+
+
 def sleep_forever(item, ctx):
     time.sleep(30)
     return Result()
@@ -147,6 +162,67 @@ def crash_during_blob_copy(item, ctx):
     threading.Thread(target=crash, daemon=True).start()
     with ctx.open_blob(ctx.values(item)["$blob"]):
         pass
+
+
+def stall_memory_file(item, ctx):
+    import trove.processor_context as processor_context
+
+    original = processor_context.NamedTemporaryFile
+
+    class SlowFile:
+        def __init__(self, **kwargs):
+            self.file = original(**kwargs)
+            self.name = self.file.name
+
+        def __enter__(self):
+            Path(ctx.options["path_log"]).write_text(self.name)
+            return self
+
+        def __exit__(self, *args):
+            self.file.close()
+
+        def write(self, data):
+            time.sleep(30)
+
+    processor_context.NamedTemporaryFile = SlowFile
+    with ctx.open_blob(ctx.values(item)["$blob"]):
+        pass
+
+
+def fail_memory_file(item, ctx):
+    import trove.processor_context as processor_context
+
+    original = processor_context.NamedTemporaryFile
+
+    class FailingFile:
+        def __init__(self, **kwargs):
+            if ctx.options["stage"] == "create":
+                raise OSError("disk full")
+            self.file = original(**kwargs)
+            self.name = self.file.name
+            Path(ctx.options["path_log"]).write_text(self.name)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.file.close()
+
+        def write(self, data):
+            raise OSError("disk full")
+
+    processor_context.NamedTemporaryFile = FailingFile
+    try:
+        try:
+            with ctx.open_blob(ctx.values(item)["$blob"]):
+                pass
+        finally:
+            processor_context.NamedTemporaryFile = original
+    except OSError:
+        if not ctx.options["recover"]:
+            raise
+    with ctx.open_blob(ctx.values(item)["$blob"]) as file:
+        return Result(claims={"length": len(file.read())})
 
 
 def track_concurrency(item, ctx):
@@ -246,6 +322,23 @@ def test_reconcile_reads_derive_history_once_per_page(trove):
     assert [len(call.args[0]) for call in history.call_args_list] == [100, 100, 5]
 
 
+@pytest.mark.parametrize("delay", ["invalid", -1, True, float("inf")])
+def test_reconcile_rejects_invalid_retry_delay(trove, delay, caplog):
+    item = capture(trove)
+    trove.add_processor(Processor("quota", 1, "capture.*", [], succeeds))
+    context = Context(id="derive", agent="quota@1")
+    with pytest.raises(RuntimeError, match="failed"):
+        with trove.record(
+            "derive",
+            context,
+            item.id,
+            {"__trove_retry": {"transient": True, "delay": delay}},
+        ):
+            raise RuntimeError("failed")
+    assert trove.scheduler.reconcile() == 0
+    assert "invalid retry delay" in caplog.text
+
+
 def test_transient_then_success_and_permanent_failure(trove, tmp_path):
     item = capture(trove)
     counter = tmp_path / "counter"
@@ -326,7 +419,7 @@ def test_retry_after_controls_delay(tmp_path):
         trove.scheduler.start()
         wait_for(lambda: len(derives(trove, "quota@1")) == 2)
         failed, successful = sorted(derives(trove, "quota@1"), key=lambda a: a.ended)
-        assert failed.params["retry_after"] == 0.25
+        assert failed.params["__trove_retry"]["delay"] == 0.25
         assert (successful.started - failed.ended).total_seconds() >= 0.25
     finally:
         trove.scheduler.stop()
@@ -386,6 +479,71 @@ def test_invalid_processor_output_is_a_recorded_failure(trove):
     assert trove.facts.items_by_filter({"type": "colour"}) == []
 
 
+def test_result_params_cannot_make_invalid_output_transient(trove):
+    class Colour(BaseModel):
+        hex: str
+
+    trove.add_type("colour", Colour)
+    capture(trove)
+    trove.add_processor(
+        Processor("bad", 1, "capture.*", ["colour"], invalid_with_retry_params)
+    )
+    trove.scheduler.start()
+    wait_for(lambda: len(derives(trove, "bad@1")) == 1)
+    trove.scheduler.stop()
+    failure = derives(trove, "bad@1")[0]
+    assert failure.params["kept"] == "value"
+    assert failure.params["__trove_retry"] == {"transient": False, "delay": None}
+    trove.scheduler.start()
+    assert trove.scheduler.reconcile() == 0
+    assert len(derives(trove, "bad@1")) == 1
+
+
+def test_invalid_service_request_records_one_failure(trove):
+    capture(trove)
+    trove.add_processor(Processor("bad", 1, "capture.*", [], invalid_request))
+    trove.scheduler.start()
+    wait_for(lambda: len(derives(trove, "bad@1")) == 1)
+    assert derives(trove, "bad@1")[0].params["__trove_retry"]["transient"] is False
+    trove.scheduler.stop()
+    trove.scheduler.start()
+    assert trove.scheduler.reconcile() == 0
+    assert len(derives(trove, "bad@1")) == 1
+
+
+def test_success_preserves_processor_params(trove):
+    capture(trove)
+    trove.add_processor(
+        Processor("params", 1, "capture.*", [], success_with_retry_params)
+    )
+    trove.scheduler.start()
+    wait_for(lambda: len(derives(trove, "params@1")) == 1)
+    assert derives(trove, "params@1")[0].params == {
+        "__trove_retry": {"transient": True},
+        "kept": "value",
+    }
+
+
+def test_failed_result_commit_records_one_failure(trove):
+    capture(trove)
+    trove.add_processor(Processor("write", 1, "capture.*", [], succeeds))
+    original = trove.facts.append
+
+    def fail_success(activity, *args, **kwargs):
+        if activity.kind == "derive" and activity.outcome == "ok":
+            raise OSError("write failed")
+        return original(activity, *args, **kwargs)
+
+    with patch.object(trove.facts, "append", side_effect=fail_success):
+        trove.scheduler.start()
+        wait_for(lambda: len(derives(trove, "write@1")) == 1)
+        trove.scheduler.stop()
+    failure = derives(trove, "write@1")[0]
+    assert failure.outcome == "failed"
+    assert "write failed" in failure.error
+    assert failure.params["__trove_retry"]["transient"] is False
+
+
 @pytest.mark.parametrize(
     "run,timeout",
     [(sleep_forever, 1.0), (segfault, 10.0), (stall_during_result_transfer, 1.0)],
@@ -399,7 +557,7 @@ def test_timeout_or_crash_does_not_block_next_job(trove, run, timeout):
     trove.scheduler.start()
     wait_for(lambda: len(derives(trove, "bad@1")) >= 1)
     wait_for(lambda: len(derives(trove, "good@1")) == 1)
-    assert derives(trove, "bad@1")[0].params["transient"] is True
+    assert derives(trove, "bad@1")[0].params["__trove_retry"]["transient"] is True
     assert trove.current_values(good.id)["finished"] is True
 
 
@@ -450,7 +608,79 @@ def test_crash_during_blob_copy_is_transient(trove):
     trove.add_processor(Processor("reader", 1, "capture.*", [], crash_during_blob_copy))
     trove.scheduler.start()
     wait_for(lambda: len(derives(trove, "reader@1")) == 1)
-    assert derives(trove, "reader@1")[0].params["transient"] is True
+    assert derives(trove, "reader@1")[0].params["__trove_retry"]["transient"] is True
+
+
+def test_file_blob_block_does_not_hold_parent_job_slot(trove, tmp_path):
+    trove.scheduler = Scheduler(trove, concurrency=1)
+    trove.blobs = FileBlobs(tmp_path / "blobs", trove.facts)
+    sha = "a" * 64
+    path = trove.blobs._path(sha)
+    path.parent.mkdir(parents=True)
+    os.mkfifo(path)
+    good = capture(trove, "capture.good")
+    with trove.record("capture", Context(id="fifo", agent="test")) as recorder:
+        bad = recorder.item("capture.bad")
+        recorder.claim(bad, "$blob", sha)
+    trove.add_processor(Processor("reader", 1, "capture.bad", [], read_blob, timeout=1))
+    trove.add_processor(Processor("good", 1, "capture.good", [], succeeds))
+    with patch.object(trove.blobs, "open", side_effect=AssertionError("parent open")):
+        trove.scheduler.start()
+        wait_for(lambda: len(derives(trove, "reader@1")) >= 1)
+        wait_for(lambda: len(derives(trove, "good@1")) == 1)
+    assert derives(trove, "reader@1")[0].params["__trove_retry"]["transient"] is True
+    assert trove.current_values(good.id)["finished"] is True
+
+
+def test_memory_blob_blocked_write_does_not_hold_parent_job_slot(trove, tmp_path):
+    trove.scheduler = Scheduler(trove, concurrency=1)
+    log = tmp_path / "path"
+    good = capture(trove, "capture.good")
+    capture(trove, "capture.bad", blob=b"x" * (1024 * 1024))
+    trove.config.set_config_entry(
+        ConfigEntry(domain="reader", options={"path_log": str(log)})
+    )
+    trove.add_processor(
+        Processor("reader", 1, "capture.bad", [], stall_memory_file, timeout=2)
+    )
+    trove.add_processor(Processor("good", 1, "capture.good", [], succeeds))
+    trove.scheduler.start()
+    wait_for(lambda: len(derives(trove, "reader@1")) >= 1)
+    wait_for(lambda: len(derives(trove, "good@1")) == 1)
+    assert log.exists()
+    assert not Path(log.read_text()).exists()
+    assert derives(trove, "reader@1")[0].params["__trove_retry"]["transient"] is True
+    assert trove.current_values(good.id)["finished"] is True
+
+
+@pytest.mark.parametrize("stage", ["create", "write"])
+@pytest.mark.parametrize("recover", [False, True])
+def test_memory_blob_file_errors_stop_stream_and_preserve_error(
+    trove, tmp_path, stage, recover
+):
+    log = tmp_path / "path"
+    item = capture(trove, blob=b"x" * (1024 * 1024))
+    trove.config.set_config_entry(
+        ConfigEntry(
+            domain="reader",
+            options={"path_log": str(log), "stage": stage, "recover": recover},
+        )
+    )
+    trove.add_processor(Processor("reader", 1, "capture.*", [], fail_memory_file))
+    trove.scheduler.start()
+    wait_for(lambda: len(derives(trove, "reader@1")) == 1)
+    trove.scheduler.stop()
+    activity = derives(trove, "reader@1")[0]
+    if recover:
+        assert activity.outcome == "ok"
+        assert trove.current_values(item.id)["length"] == 1024 * 1024
+    else:
+        assert activity.outcome == "failed"
+        assert "disk full" in activity.error
+        assert activity.params["__trove_retry"]["transient"] is False
+    if stage == "write":
+        assert log.exists()
+        assert not Path(log.read_text()).exists()
 
 
 def test_processor_can_open_arbitrary_blob(trove):
@@ -463,6 +693,33 @@ def test_processor_can_open_arbitrary_blob(trove):
     values = trove.current_values(item.id)
     assert values["other"] == "other"
     assert not Path(values["blob_path"]).exists()
+
+
+def test_custom_blob_store_keeps_existing_fallback(trove):
+    class CustomBlobs:
+        def __init__(self):
+            self.store = MemoryBlobs()
+
+        def write(self, data, content_type):
+            return self.store.write(data, content_type)
+
+        def open(self, sha):
+            return self.store.open(sha)
+
+        def exists(self, sha):
+            return self.store.exists(sha)
+
+        def content_type(self, sha):
+            return self.store.content_type(sha)
+
+    trove.blobs = CustomBlobs()
+    item = capture(trove, blob=b"test")
+    trove.add_processor(Processor("reader", 1, "capture.*", [], read_blob))
+    trove.scheduler.start()
+    wait_for(lambda: len(derives(trove, "reader@1")) == 1)
+    values = trove.current_values(item.id)
+    assert values["length"] == 4
+    assert values["removed"] is True
 
 
 def test_file_blob_path_remains_available(trove, tmp_path):
@@ -593,6 +850,25 @@ def test_newest_queued_items_run_first():
     trove.add_processor(Processor("ordered", 1, "capture.*", [], succeeds))
     try:
         trove.scheduler.start()
+        wait_for(lambda: len(derives(trove, "ordered@1")) == 3)
+        activities = sorted(
+            derives(trove, "ordered@1"), key=lambda activity: activity.ended
+        )
+        assert [activity.subject_id for activity in activities] == [
+            item.id for item in reversed(items)
+        ]
+    finally:
+        trove.scheduler.stop()
+        trove.config.close()
+
+
+def test_reconcile_while_running_queues_all_before_dispatch():
+    trove = Trove(scheduler_concurrency=1)
+    items = [capture(trove) for _ in range(3)]
+    try:
+        trove.scheduler.start()
+        trove.add_processor(Processor("ordered", 1, "capture.*", [], succeeds))
+        assert trove.scheduler.reconcile() == 3
         wait_for(lambda: len(derives(trove, "ordered@1")) == 3)
         activities = sorted(
             derives(trove, "ordered@1"), key=lambda activity: activity.ended

@@ -1,6 +1,6 @@
 import fnmatch
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime
 from threading import Lock
@@ -148,6 +148,18 @@ class MemoryStore:
             ]
             items.sort(key=lambda item: item.id)
             return deepcopy(items[:limit])
+
+    def item_batches(self, batch_size: int) -> Iterator[list[Item]]:
+        if (
+            isinstance(batch_size, bool)
+            or not isinstance(batch_size, int)
+            or batch_size < 1
+        ):
+            raise ValueError("batch_size must be a positive integer")
+        with self._lock:
+            items = sorted(self._items.values(), key=lambda item: item.id)
+        for offset in range(0, len(items), batch_size):
+            yield deepcopy(items[offset : offset + batch_size])
 
     def page_items(
         self,

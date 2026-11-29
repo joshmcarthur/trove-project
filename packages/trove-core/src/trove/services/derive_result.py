@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from ..emit import Emit
 from ..models import Item
 from ..result import Result
+from .derive_failure import RecordedDeriveFailure
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -28,40 +29,50 @@ def derive_result(trove: Trove, data: DeriveResultRequest, context: Context) -> 
 
 def _apply(trove: Trove, data: DeriveResultRequest, context: Context) -> None:
     result = data.result
-    with trove.record(
+    recorder = trove.record(
         "derive",
         context,
         subject_id=data.item_id,
         params=result.params,
         cost=result.cost,
-    ) as recorder:
-        items = trove.facts.items_by_filter({"id": data.item_id}, limit=1)
-        if not items:
-            raise ValueError(f"item not found: {data.item_id}")
-        source = items[0]
-        emitted: dict[tuple[str, str], Item] = {}
-        pending_links: set[tuple[str, str, str]] = set()
-        existing = _existing_emits(trove, source) if result.emits else {}
-        for path, value in result.claims.items():
-            recorder.claim(source, path, value)
-        for emit in result.emits:
-            key = (emit.type, emit.key)
-            target = emitted.get(key) or existing.get(key)
-            if target is None:
-                target = recorder.item(emit.type)
-                recorder.link(target, source, "derived_from")
-                pending_links.add((target.id, source.id, "derived_from"))
-                recorder.claim(target, "$key", emit.key)
-            for path, value in emit.claims.items():
-                recorder.claim(target, path, value)
-            if emit.blob is not None:
-                recorder.claim(
-                    target, "$blob", recorder.blob(emit.blob, emit.content_type)
-                )
-            emitted[key] = target
-        _sync_links(
-            trove, recorder, source, data.processor_name, result, emitted, pending_links
-        )
+        failure_params={"__trove_retry": {"transient": False, "delay": None}},
+    )
+    try:
+        with recorder:
+            _write(trove, data, recorder)
+    except Exception as error:
+        if recorder.failure_recorded:
+            raise RecordedDeriveFailure(str(error)) from error
+        raise
+
+
+def _write(trove: Trove, data: DeriveResultRequest, recorder: Recorder) -> None:
+    result = data.result
+    items = trove.facts.items_by_filter({"id": data.item_id}, limit=1)
+    if not items:
+        raise ValueError(f"item not found: {data.item_id}")
+    source = items[0]
+    emitted: dict[tuple[str, str], Item] = {}
+    pending_links: set[tuple[str, str, str]] = set()
+    existing = _existing_emits(trove, source) if result.emits else {}
+    for path, value in result.claims.items():
+        recorder.claim(source, path, value)
+    for emit in result.emits:
+        key = (emit.type, emit.key)
+        target = emitted.get(key) or existing.get(key)
+        if target is None:
+            target = recorder.item(emit.type)
+            recorder.link(target, source, "derived_from")
+            pending_links.add((target.id, source.id, "derived_from"))
+            recorder.claim(target, "$key", emit.key)
+        for path, value in emit.claims.items():
+            recorder.claim(target, path, value)
+        if emit.blob is not None:
+            recorder.claim(target, "$blob", recorder.blob(emit.blob, emit.content_type))
+        emitted[key] = target
+    _sync_links(
+        trove, recorder, source, data.processor_name, result, emitted, pending_links
+    )
 
 
 def _existing_emits(trove: Trove, source: Item) -> dict[tuple[str, str], Item]:

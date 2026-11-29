@@ -21,9 +21,11 @@ from .derive_worker import describe_run, run_worker
 from .event import Event
 from .fact_store import timestamp_key
 from .file_blobs import FileBlobs
+from .memory_blobs import MemoryBlobs
 from .models import Activity, Item
 from .models.ids import new_id
 from .processor import Processor
+from .services.derive_failure import RecordedDeriveFailure
 
 if TYPE_CHECKING:
     from .trove import Trove
@@ -91,24 +93,21 @@ class Scheduler:
             self._running.clear()
 
     def reconcile(self) -> int:
-        cursor = None
-        count = 0
-        while True:
-            items = self.trove.facts.page_items(None, [], [], False, cursor, 100)
-            if not items:
-                return count
-            contexts = {
-                activity.id: activity.context_id
-                for activity in self.trove.facts.activities(
-                    {item.activity_id for item in items}
-                )
-            }
-            parents = {
-                item.id: Context(id=contexts[item.activity_id], agent="reconcile")
-                for item in items
-            }
-            count += self._enqueue_items(items, parents)
-            cursor = (items[-1].created, items[-1].id)
+        with self._condition:
+            count = 0
+            for items in self.trove.facts.item_batches(100):
+                contexts = {
+                    activity.id: activity.context_id
+                    for activity in self.trove.facts.activities(
+                        {item.activity_id for item in items}
+                    )
+                }
+                parents = {
+                    item.id: Context(id=contexts[item.activity_id], agent="reconcile")
+                    for item in items
+                }
+                count += self._enqueue_items(items, parents)
+            return count
 
     def _on_event(self, event: Event) -> None:
         if event.data.get("outcome") != "ok":
@@ -173,11 +172,28 @@ class Scheduler:
             due = 0.0
             if failures:
                 latest = failures[-1]
-                if len(failures) >= MAX_ATTEMPTS or not latest.params.get("transient"):
+                retry = latest.params.get("__trove_retry")
+                if (
+                    len(failures) >= MAX_ATTEMPTS
+                    or not isinstance(retry, dict)
+                    or retry.get("transient") is not True
+                ):
                     return 0
-                delay = latest.params.get("retry_after")
+                delay = retry.get("delay")
                 if delay is None:
                     delay = 5 * 2 ** (len(failures) - 1)
+                else:
+                    try:
+                        if isinstance(delay, bool) or not isinstance(
+                            delay, (int, float)
+                        ):
+                            raise ValueError("invalid retry delay")
+                        delay = float(delay)
+                        if not math.isfinite(delay) or delay < 0:
+                            raise ValueError("invalid retry delay")
+                    except (OverflowError, ValueError):
+                        log.warning("invalid retry delay in activity %s", latest.id)
+                        return 0
                 due = latest.ended.timestamp() + float(delay)
             self._pending[key] = (item, processor, parent, due)
             self._condition.notify_all()
@@ -270,11 +286,6 @@ class Scheduler:
             )
             return
 
-        before = {
-            activity.id
-            for activity in self.trove.facts.derive_activities({item.id})
-            if activity.agent == context.agent and activity.kind == "derive"
-        }
         try:
             self.trove.services.call(
                 "trove",
@@ -286,17 +297,11 @@ class Scheduler:
                 },
                 context,
             )
+        except RecordedDeriveFailure:
+            log.exception("cannot apply derive %s to %s", processor.name, item.id)
         except Exception as error:
             log.exception("cannot apply derive %s to %s", processor.name, item.id)
-            after = [
-                activity
-                for activity in self.trove.facts.derive_activities({item.id})
-                if activity.agent == context.agent
-                and activity.kind == "derive"
-                and activity.id not in before
-            ]
-            if not any(activity.outcome == "failed" for activity in after):
-                self._failure(item, context, repr(error), False, None)
+            self._failure(item, context, repr(error), False, None)
 
     def _failure(
         self,
@@ -306,7 +311,7 @@ class Scheduler:
         transient: bool,
         retry_after: float | None,
     ) -> None:
-        params = {"transient": transient, "retry_after": retry_after}
+        params = {"__trove_retry": {"transient": transient, "delay": retry_after}}
         failure = RuntimeError(message)
         try:
             with self.trove.record("derive", context, item.id, params):
@@ -329,12 +334,12 @@ class Scheduler:
         values = self.trove.current_values(item.id)
         mp = multiprocessing.get_context("spawn")
         parent, child = mp.Pipe()
-        process = mp.Process(
-            target=run_worker,
-            args=(child, descriptor, item.model_dump(), values, options),
-        )
         deadline = time.monotonic() + processor.timeout
         with TemporaryDirectory(prefix="trove-derive-") as directory:
+            process = mp.Process(
+                target=run_worker,
+                args=(child, descriptor, item.model_dump(), values, options, directory),
+            )
             temporary: set[str] = set()
             timed_out = ThreadEvent()
             timer = None
@@ -421,10 +426,22 @@ class Scheduler:
                 raise ValueError(f"unknown blob request: {operation}")
             if operation == "blob_path" and not isinstance(self.trove.blobs, FileBlobs):
                 raise ValueError("blob_path requires FileBlobs")
+            if isinstance(self.trove.blobs, FileBlobs):
+                path = str(self.trove.blobs._path(argument))
+                connection.send(("ok", path, False))
+                return
             with self.trove.blobs.open(argument) as source:
-                if isinstance(self.trove.blobs, FileBlobs):
-                    path = str(Path(source.name).resolve())
-                    connection.send(("ok", path, False))
+                if isinstance(self.trove.blobs, MemoryBlobs):
+                    connection.send(("stream",))
+                    if not self._blob_ready(connection):
+                        return
+                    while chunk := source.read(64 * 1024):
+                        if self._stop.is_set() or time.monotonic() >= deadline:
+                            raise TimeoutError("blob copy interrupted")
+                        connection.send(("chunk", chunk))
+                        if not self._blob_ready(connection):
+                            return
+                    connection.send(("end",))
                     return
                 with NamedTemporaryFile(dir=directory, delete=False) as target:
                     path = target.name
@@ -438,3 +455,12 @@ class Scheduler:
             raise
         except (OSError, ValueError) as error:
             connection.send(("error", type(error).__name__, str(error)))
+
+    @staticmethod
+    def _blob_ready(connection: Connection) -> bool:
+        response = connection.recv()
+        if response == ("ready",):
+            return True
+        if response == ("abort",):
+            return False
+        raise ValueError(f"unexpected blob acknowledgment: {response!r}")

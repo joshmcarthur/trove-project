@@ -1,7 +1,7 @@
 import fnmatch
 import json
 import sqlite3
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
@@ -299,6 +299,18 @@ class SqliteStore:
                 parameters,
             ).fetchall()
         return [_item(row) for row in rows]
+
+    def item_batches(self, batch_size: int) -> Iterator[list[Item]]:
+        if (
+            isinstance(batch_size, bool)
+            or not isinstance(batch_size, int)
+            or batch_size < 1
+        ):
+            raise ValueError("batch_size must be a positive integer")
+        cursor = None
+        while items := self.items_by_filter(after_id=cursor, limit=batch_size):
+            cursor = items[-1].id
+            yield items
 
     def page_items(
         self,

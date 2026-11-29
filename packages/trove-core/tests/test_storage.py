@@ -211,6 +211,11 @@ def test_scheduler_sqlite_reads_use_indexes(tmp_path):
                 "activity",
                 "trove_item_activity_id_idx",
             ),
+            (
+                "SELECT * FROM trove_item WHERE id > ? ORDER BY id LIMIT 100",
+                "item",
+                "sqlite_autoindex_trove_item_1",
+            ),
         ):
             plan = store._connection.execute(
                 "EXPLAIN QUERY PLAN " + query, (parameter,)
