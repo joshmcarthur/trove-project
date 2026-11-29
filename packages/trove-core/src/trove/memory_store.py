@@ -178,13 +178,29 @@ class MemoryStore:
         selected = None if item_ids is None else set(item_ids)
         cursor = None if after is None else (timestamp_key(after[0]), after[1])
         with self._lock:
-            touched = self._activity_touches(self._activities)
+            matching = None
+            if selected is not None:
+                matching = {
+                    item.activity_id
+                    for item in self._items.values()
+                    if item.id in selected
+                }
+                matching.update(
+                    claim.activity_id
+                    for claim in self._claims.values()
+                    if claim.item_id in selected
+                )
+                matching.update(
+                    link.activity_id
+                    for link in self._links.values()
+                    if link.source_id in selected or link.target_id in selected
+                )
             activities = [
                 activity
                 for activity in self._activities.values()
                 if (kind is None or activity.kind == kind)
                 and (agent is None or activity.agent == agent)
-                and (selected is None or bool(touched[activity.id] & selected))
+                and (matching is None or activity.id in matching)
                 and (
                     cursor is None
                     or (timestamp_key(activity.ended), activity.id) < cursor
@@ -217,16 +233,31 @@ class MemoryStore:
         self, item_ids: Collection[str]
     ) -> list[tuple[str, Activity]]:
         selected = set(item_ids)
+        if not selected:
+            return []
         with self._lock:
-            touches = self._activity_touches(self._activities)
+            pairs = {
+                (item.id, item.activity_id)
+                for item in self._items.values()
+                if item.id in selected
+            }
+            pairs.update(
+                (claim.item_id, claim.activity_id)
+                for claim in self._claims.values()
+                if claim.item_id in selected
+            )
+            for link in self._links.values():
+                if link.source_id in selected:
+                    pairs.add((link.source_id, link.activity_id))
+                if link.target_id in selected:
+                    pairs.add((link.target_id, link.activity_id))
             for activity in self._activities.values():
-                if activity.subject_id is not None:
-                    touches[activity.id].add(activity.subject_id)
+                if activity.subject_id is not None and activity.subject_id in selected:
+                    pairs.add((activity.subject_id, activity.id))
             return deepcopy(
                 [
                     (item_id, self._activities[activity_id])
-                    for activity_id, touched in touches.items()
-                    for item_id in touched & selected
+                    for item_id, activity_id in pairs
                 ]
             )
 

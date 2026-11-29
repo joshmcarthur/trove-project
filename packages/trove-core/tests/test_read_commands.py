@@ -1,3 +1,4 @@
+import tracemalloc
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -338,3 +339,29 @@ def test_sqlite_filters_do_not_scan_links_for_each_candidate():
             assert len(steps) * 100 < 150_000
     finally:
         store.close()
+
+
+def test_memory_activity_reads_do_not_materialize_unrelated_touches():
+    store = MemoryStore()
+    activity = Activity(
+        kind="capture", agent="test", outcome="ok", context_id="capture"
+    )
+    items = [Item(type="item", activity_id=activity.id) for _ in range(10_000)]
+    store.append(activity, items)
+    for read in (
+        lambda: store.page_activities(None, None, None, None, 26),
+        lambda: store.activities_for_items([items[0].id]),
+    ):
+        was_tracing = tracemalloc.is_tracing()
+        if not was_tracing:
+            tracemalloc.start()
+        try:
+            baseline, _ = tracemalloc.get_traced_memory()
+            tracemalloc.reset_peak()
+            result = read()
+            _, peak = tracemalloc.get_traced_memory()
+            assert len(result) == 1
+            assert peak - baseline < 250_000
+        finally:
+            if not was_tracing:
+                tracemalloc.stop()
