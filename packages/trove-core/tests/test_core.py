@@ -63,13 +63,13 @@ def test_command_registry_uses_named_commands():
     trove = Trove()
     context = Context(id="1", agent="test")
     trove.commands.register(
-        "items/list",
+        "example/list",
         lambda data, call_context: (data.count, call_context.id),
         Payload,
         None,
     )
 
-    assert trove.commands.call("items/list", {"count": 2}, context) == (2, "1")
+    assert trove.commands.call("example/list", {"count": 2}, context) == (2, "1")
 
 
 def test_event_bus_delivers_context_and_continues_after_listener_failure(caplog):
