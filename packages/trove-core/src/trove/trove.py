@@ -1,8 +1,10 @@
+import fnmatch
 from collections.abc import Collection, Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from ._registry import Handlers
 from .auth import TokenAuth
 from .blob_store import BlobStore
 from .command_registry import CommandRegistry
@@ -13,6 +15,8 @@ from .fact_store import FactStore
 from .memory_blobs import MemoryBlobs
 from .memory_store import MemoryStore
 from .models import Claim, ClaimRank, Link
+from .plugin_registry import PluginRegistry
+from .processor import REGISTRY, Processor
 from .recorder import Recorder
 from .service_registry import ServiceRegistry
 from .services import ClaimRequest, LinkRequest, RetractRequest
@@ -33,10 +37,22 @@ class Trove:
         self.config = config if config is not None else ConfigStore()
         self.auth = TokenAuth(self.config)
         self.types: dict[str, type[BaseModel]] = {}
+        self.processors: dict[str, Processor] = {}
+        self.registry = PluginRegistry(self)
         self._register_services()
 
     def add_type(self, name: str, model: type[BaseModel]) -> None:
         self.types[name] = model
+
+    def describe(self) -> list[dict[str, object]]:
+        return [
+            {
+                "name": name,
+                "description": (model.__doc__ or "").strip(),
+                "schema": model.model_json_schema(),
+            }
+            for name, model in self.types.items()
+        ]
 
     def validate(self, type_name: str, values: Mapping[str, Any]) -> None:
         model = self.types.get(type_name)
@@ -44,6 +60,46 @@ class Trove:
             model.model_validate(
                 {key: value for key, value in values.items() if not key.startswith("$")}
             )
+
+    def add_processor(self, processor: Processor) -> None:
+        self.processors[processor.name] = processor
+
+    def provided(self, processor: Processor) -> list[str]:
+        if processor.provides != REGISTRY:
+            return list(processor.provides)
+        return [
+            name for name in self.types if not fnmatch.fnmatch(name, processor.consumes)
+        ]
+
+    def _snapshot_registrations(
+        self,
+    ) -> tuple[
+        dict[str, type[BaseModel]],
+        dict[str, Processor],
+        Handlers,
+        Handlers,
+    ]:
+        return (
+            self.types.copy(),
+            self.processors.copy(),
+            self.services._handlers.copy(),
+            self.commands._handlers.copy(),
+        )
+
+    def _restore_registrations(
+        self,
+        snapshot: tuple[
+            dict[str, type[BaseModel]],
+            dict[str, Processor],
+            Handlers,
+            Handlers,
+        ],
+    ) -> None:
+        types, processors, services, commands = snapshot
+        self.types = types
+        self.processors = processors
+        self.services._handlers = services
+        self.commands._handlers = commands
 
     def record(
         self,

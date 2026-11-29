@@ -7,9 +7,13 @@ from .event import Event
 from .event_bus import EventBus
 from .fact_store import FactStore
 from .file_blobs import FileBlobs
+from .loaded_plugin import LoadedPlugin
 from .memory_blobs import MemoryBlobs
 from .memory_store import MemoryStore
 from .models import Activity, Blob, Claim, ClaimRank, ConfigEntry, Item, Link
+from .plugin_manifest import PluginManifest
+from .plugin_registry import PluginRegistry
+from .processor import REGISTRY, Processor
 from .recorder import Recorder
 from .service_registry import ServiceRegistry
 from .sqlite_store import SqliteStore
@@ -31,8 +35,13 @@ __all__ = [
     "FactStore",
     "Item",
     "Link",
+    "LoadedPlugin",
     "MemoryBlobs",
     "MemoryStore",
+    "PluginManifest",
+    "PluginRegistry",
+    "Processor",
+    "REGISTRY",
     "Recorder",
     "ServiceRegistry",
     "SqliteStore",
