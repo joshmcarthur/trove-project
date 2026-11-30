@@ -16,6 +16,7 @@ members = [
     "trove-ingest",
     "trove-token-auth",
     "trove-unfurl",
+    "trove-wall",
 ]
 
 [[package]]
@@ -745,6 +746,7 @@ dependencies = [
     { name = "trove-ingest" },
     { name = "trove-token-auth" },
     { name = "trove-unfurl" },
+    { name = "trove-wall" },
 ]
 
 [package.dev-dependencies]
@@ -763,6 +765,7 @@ requires-dist = [
     { name = "trove-ingest", editable = "packages/trove-ingest" },
     { name = "trove-token-auth", editable = "packages/trove-token-auth" },
     { name = "trove-unfurl", editable = "packages/trove-unfurl" },
+    { name = "trove-wall", editable = "packages/trove-wall" },
 ]
 
 [package.metadata.requires-dev]
@@ -883,6 +886,23 @@ dependencies = [
 requires-dist = [
     { name = "trove-core", editable = "packages/trove-core" },
     { name = "trove-fetch", editable = "packages/trove-fetch" },
+]
+
+[[package]]
+name = "trove-wall"
+version = "0.1.0"
+source = { editable = "packages/trove-wall" }
+dependencies = [
+    { name = "falcon" },
+    { name = "trove-core" },
+    { name = "trove-http" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "falcon", specifier = ">=4" },
+    { name = "trove-core", editable = "packages/trove-core" },
+    { name = "trove-http", editable = "packages/trove-http" },
 ]
 
 [[package]]
