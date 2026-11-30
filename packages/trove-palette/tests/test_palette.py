@@ -1,27 +1,28 @@
 import io
 import time
 
+import pytest
 from PIL import Image
-from trove import ConfigEntry, Context, Trove
+from trove import ConfigEntry, Context, Emit, Result, Trove
 from trove.models import Item
 from trove_palette import setup
 
 
-def png_bytes():
-    image = Image.new("RGB", (4, 1))
-    image.putdata([(51, 102, 153), (51, 102, 153), (230, 120, 40), (0, 0, 0)])
+def png_bytes(pixels):
+    image = Image.new("RGB", (len(pixels), 1))
+    image.putdata(pixels)
     output = io.BytesIO()
     image.save(output, "PNG")
     return output.getvalue()
 
 
-def capture_image(trove: Trove) -> Item:
+def capture_image(trove: Trove, pixels) -> Item:
     with trove.record("capture", Context(id="capture", agent="test")) as recorder:
         item = recorder.item("capture.image")
         recorder.claim(
             item,
             "$blob",
-            recorder.blob(png_bytes(), "image/png"),
+            recorder.blob(png_bytes(pixels), "image/png"),
         )
     return item
 
@@ -56,21 +57,45 @@ def successful_derives(trove: Trove, agent: str):
     ]
 
 
-def test_scheduler_emits_each_distinct_rgb_colour():
+@pytest.mark.parametrize(
+    ("pixels", "expected"),
+    [
+        ([(51, 102, 153)], {"#336699"}),
+        (
+            [(51, 102, 153), (51, 102, 153), (230, 120, 40), (0, 0, 0)],
+            {"#336699", "#e67828", "#000000"},
+        ),
+    ],
+)
+def test_scheduler_emits_fewer_colours_for_simple_images(pixels, expected):
     trove = Trove()
     setup(trove, ConfigEntry(domain="palette"))
-    source = capture_image(trove)
+    source = capture_image(trove, pixels)
 
     try:
         trove.scheduler.start()
-        wait_for(lambda: len(successful_derives(trove, "palette@1")) == 1)
+        wait_for(lambda: len(successful_derives(trove, "palette@2")) == 1)
 
         colours = derived_colours(trove, source)
         assert {key: hex_value for key, (_item_id, hex_value) in colours.items()} == {
-            "#336699": "#336699",
-            "#e67828": "#e67828",
-            "#000000": "#000000",
+            value: value for value in expected
         }
+    finally:
+        trove.scheduler.stop()
+        trove.config.close()
+
+
+def test_scheduler_emits_at_most_five_colours():
+    trove = Trove()
+    setup(trove, ConfigEntry(domain="palette"))
+    pixels = [(value, value, value) for value in range(0, 256, 16)]
+    source = capture_image(trove, pixels)
+
+    try:
+        trove.scheduler.start()
+        wait_for(lambda: len(successful_derives(trove, "palette@2")) == 1)
+
+        assert 1 <= len(derived_colours(trove, source)) <= 5
     finally:
         trove.scheduler.stop()
         trove.config.close()
@@ -79,18 +104,50 @@ def test_scheduler_emits_each_distinct_rgb_colour():
 def test_keyed_colour_identity_survives_processor_version_bump():
     trove = Trove()
     setup(trove, ConfigEntry(domain="palette"))
-    source = capture_image(trove)
+    pixels = [
+        (0, 0, 0),
+        (255, 255, 255),
+        (255, 0, 0),
+        (0, 255, 0),
+        (0, 0, 255),
+        (255, 255, 0),
+    ]
+    source = capture_image(trove, pixels)
+    old_hexes = {"#{:02x}{:02x}{:02x}".format(*colour) for colour in pixels}
 
     try:
-        trove.scheduler.start()
-        wait_for(lambda: len(successful_derives(trove, "palette@1")) == 1)
+        trove.services.call(
+            "trove",
+            "derive_result",
+            {
+                "item_id": source.id,
+                "processor_name": "palette",
+                "result": Result(
+                    emits=[Emit("colour", value, {"hex": value}) for value in old_hexes]
+                ),
+            },
+            Context(id="old-derive", agent="palette@1", scopes={"internal"}),
+        )
         before = derived_colours(trove, source)
 
-        trove.processors["palette"].version = 2
-        assert trove.scheduler.reconcile() == 1
+        trove.scheduler.start()
         wait_for(lambda: len(successful_derives(trove, "palette@2")) == 1)
 
-        assert derived_colours(trove, source) == before
+        after = derived_colours(trove, source)
+        activity = successful_derives(trove, "palette@2")[0]
+        new_hexes = {
+            claim.value
+            for claim in trove.facts.claims_for(
+                {item_id for item_id, _ in after.values()}
+            )
+            if claim.activity_id == activity.id and claim.path == "hex"
+        }
+        shared = old_hexes & new_hexes
+        assert shared
+        assert 1 <= len(new_hexes) <= 5
+        assert old_hexes - new_hexes
+        assert all(after[value] == before[value] for value in shared)
+        assert all(after[value] == before[value] for value in old_hexes - new_hexes)
     finally:
         trove.scheduler.stop()
         trove.config.close()

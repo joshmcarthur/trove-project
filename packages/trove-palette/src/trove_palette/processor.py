@@ -10,7 +10,11 @@ def run(item, ctx) -> Result:
     with ctx.open_blob(sha) as blob:
         with Image.open(blob) as image:
             rgb = image.convert("RGB")
-            counted = rgb.getcolors(maxcolors=rgb.size[0] * rgb.size[1]) or []
+            quantized = rgb.quantize(colors=5, method=Image.Quantize.MEDIANCUT)
+            counted = quantized.convert("RGB").getcolors(maxcolors=5)
+
+    if counted is None:
+        raise ValueError("quantized image contains more than five colours")
 
     emits = []
     seen = set()
