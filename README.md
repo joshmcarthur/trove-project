@@ -51,6 +51,11 @@ The ingest plugin serves a capture page at `/ingest/`. Enter a token with
 or form fields to `POST /ingest/` with a bearer token. Uploads are limited to
 512 MiB.
 
+The unfurl and archive plugins process captured links. Archive uses
+Playwright's headless Chromium; install it with the command below. Archive
+jobs time out after 180 seconds. A hung Playwright driver or Chromium process
+may remain after the worker is killed.
+
 ## Development
 
 Python 3.13, [uv](https://docs.astral.sh/uv/), Django 6.1, Django Tasks, and
