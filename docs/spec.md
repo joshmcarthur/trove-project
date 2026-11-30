@@ -193,7 +193,7 @@ A correction is a preferred claim you make on a path a processor had already fil
 
 Only the scheduled whole-collection pass proposes types, from clusters of items no type covers. See the type registry lifecycle above.
 
-**Deterministic processors run alongside.** The palette extractor produces exact colours; the agent is never asked for colour values.
+**Deterministic processors run alongside.** The palette extractor produces up to five representative colours per run; the agent is never asked for colour values. Earlier derived colour links remain after re-derivation.
 
 ## Core
 
@@ -244,7 +244,7 @@ Core plugins must be present: Trove will not start without them. Built-in plugin
 | ingest | Core | `POST` a file plus metadata. Creates a blob, an item and claims inside an `ingest` activity whose agent is the client's name. Metadata you supply (title, notes) is a preferred claim. | Views, original item types |
 | wall | Built-in, on | A JSON read API and a small SPA to view item state: grid, current values, region boxes, provisional values greyed, provenance timeline. Not a control plane. | Views, static files |
 | mcp | Built-in, roadmap | Fixed toolset: `recent`, `search`, `get` (with provenance), `claim`, `link`, `decide`. Writes are attributed to the client. | A process |
-| palette | Built-in, on | Deterministic: consumes images, emits one colour item per colour, keyed by hex. | A processor, the `colour` type |
+| palette | Built-in, on | Deterministic: consumes images, emits up to five representative colour items per run, keyed by hex. | A processor, the `colour` type |
 | agent | Built-in, on | Two-stage extraction filling the registry; emits items, claims, region items with boxes, and crop blobs. Off leaves deterministic processors only. | A processor providing `REGISTRY` |
 | proposals | Built-in, roadmap; needs agent | The type discovery pass: scheduled, whole-collection, emitting `trove.proposal` items. | A scheduled processor |
 | embeddings | Built-in, roadmap | Image and text embeddings into two `sqlite-vec` indexes it owns. When off, the agent runs without correction examples. | A processor, an index |
