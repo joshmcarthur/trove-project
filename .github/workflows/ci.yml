@@ -32,6 +32,9 @@ jobs:
       - name: Test
         run: uv run pytest
 
+      - name: Test wall JavaScript
+        run: node --test packages/trove-wall/tests/test_wall.mjs
+
       - name: Test core in isolation
         working-directory: packages/trove-core
         run: uv run --package trove-core --isolated pytest
