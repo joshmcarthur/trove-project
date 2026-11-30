@@ -17,13 +17,18 @@ from waitress import create_server
 
 
 @pytest.fixture
-def trove():
+def unloaded_trove():
     core = Trove()
     try:
-        core.registry.load([])
         yield core
     finally:
         core.config.close()
+
+
+@pytest.fixture
+def trove(unloaded_trove):
+    unloaded_trove.registry.load([])
+    return unloaded_trove
 
 
 def transport(trove):
@@ -348,7 +353,8 @@ def test_closed_stream_keeps_slot_until_active_reader_exits(trove):
         stream.close()
 
 
-def test_plugin_routes_are_private_unless_explicitly_public(trove, tmp_path):
+def test_plugin_routes_are_private_unless_explicitly_public(unloaded_trove, tmp_path):
+    trove = unloaded_trove
     plugin = tmp_path / "wall"
     plugin.mkdir()
     (plugin / "manifest.json").write_text(
@@ -407,8 +413,9 @@ def test_plugin_routes_are_private_unless_explicitly_public(trove, tmp_path):
     ],
 )
 def test_invalid_public_route_registrations_fail_closed(
-    trove, tmp_path, domain, registrations
+    unloaded_trove, tmp_path, domain, registrations
 ):
+    trove = unloaded_trove
     plugin = tmp_path / domain
     plugin.mkdir()
     (plugin / "manifest.json").write_text(
@@ -441,7 +448,8 @@ def test_invalid_public_route_registrations_fail_closed(
         assert client.simulate_get(f"/{domain}/").status_code == 404
 
 
-def test_plugin_routes_mount_only_after_successful_setup(trove, tmp_path):
+def test_plugin_routes_mount_only_after_successful_setup(unloaded_trove, tmp_path):
+    trove = unloaded_trove
     for domain, fail in (("good-plugin", False), ("broken", True)):
         plugin = tmp_path / domain
         plugin.mkdir()

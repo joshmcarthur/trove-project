@@ -1,0 +1,2 @@
+class CaptureInputError(ValueError):
+    pass

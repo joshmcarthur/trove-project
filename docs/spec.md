@@ -193,7 +193,7 @@ A correction is a preferred claim you make on a path a processor had already fil
 
 Only the scheduled whole-collection pass proposes types, from clusters of items no type covers. See the type registry lifecycle above.
 
-**Deterministic processors run alongside.** The palette extractor produces up to five representative colours per run; the agent is never asked for colour values. Earlier derived colour links remain after re-derivation.
+**Deterministic processors run alongside.** The palette extractor produces up to five representative colours per run; the agent is never asked for colour values. Previously processed images are not automatically reprocessed, and their existing colour links remain.
 
 ## Core
 

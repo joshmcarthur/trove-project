@@ -74,7 +74,7 @@ def test_scheduler_emits_fewer_colours_for_simple_images(pixels, expected):
 
     try:
         trove.scheduler.start()
-        wait_for(lambda: len(successful_derives(trove, "palette@2")) == 1)
+        wait_for(lambda: len(successful_derives(trove, "palette@1")) == 1)
 
         colours = derived_colours(trove, source)
         assert {key: hex_value for key, (_item_id, hex_value) in colours.items()} == {
@@ -93,7 +93,7 @@ def test_scheduler_emits_at_most_five_colours():
 
     try:
         trove.scheduler.start()
-        wait_for(lambda: len(successful_derives(trove, "palette@2")) == 1)
+        wait_for(lambda: len(successful_derives(trove, "palette@1")) == 1)
 
         assert 1 <= len(derived_colours(trove, source)) <= 5
     finally:
@@ -101,7 +101,42 @@ def test_scheduler_emits_at_most_five_colours():
         trove.config.close()
 
 
-def test_keyed_colour_identity_survives_processor_version_bump():
+def test_existing_palette_results_are_not_automatically_reprocessed():
+    trove = Trove()
+    setup(trove, ConfigEntry(domain="palette"))
+    source = capture_image(trove, [(51, 102, 153), (230, 120, 40)])
+
+    try:
+        trove.services.call(
+            "trove",
+            "derive_result",
+            {
+                "item_id": source.id,
+                "processor_name": "palette",
+                "result": Result(
+                    emits=[
+                        Emit("colour", "#336699", {"hex": "#336699"}),
+                        Emit("colour", "#e67828", {"hex": "#e67828"}),
+                    ]
+                ),
+            },
+            Context(id="old-derive", agent="palette@1", scopes={"internal"}),
+        )
+        before = derived_colours(trove, source)
+        assert len(successful_derives(trove, "palette@1")) == 1
+        assert trove.scheduler.reconcile() == 0
+
+        trove.scheduler.start()
+        trove.scheduler.stop()
+
+        assert len(successful_derives(trove, "palette@1")) == 1
+        assert derived_colours(trove, source) == before
+    finally:
+        trove.scheduler.stop()
+        trove.config.close()
+
+
+def test_keyed_colour_identity_survives_simulated_version_bump():
     trove = Trove()
     setup(trove, ConfigEntry(domain="palette"))
     pixels = [
@@ -130,6 +165,7 @@ def test_keyed_colour_identity_survives_processor_version_bump():
         )
         before = derived_colours(trove, source)
 
+        trove.processors["palette"].version = 2
         trove.scheduler.start()
         wait_for(lambda: len(successful_derives(trove, "palette@2")) == 1)
 

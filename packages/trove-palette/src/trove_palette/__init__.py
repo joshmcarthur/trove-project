@@ -9,7 +9,7 @@ def setup(trove: Trove, entry: ConfigEntry) -> None:
     trove.add_processor(
         Processor(
             "palette",
-            2,
+            1,
             "capture.image",
             ["colour"],
             run,
