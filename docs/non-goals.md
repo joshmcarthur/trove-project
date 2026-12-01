@@ -9,10 +9,10 @@ never happen.
 - Multi-node sync, or any deployment target beyond one home server.
 - A REST API for its own sake. Machine interfaces exist only where an
   integration needs them (ingest, the wall, and later MCP and Telegram).
-- MCP, embeddings, type proposals, Telegram, purge, a native iOS app, or
-  data-defined types. Those are on the roadmap, not version 1.
+- MCP, embeddings, type proposals, Telegram, purge, device registration, or
+  data-defined types. Those are on the roadmap, not version 1. The iOS app
+  already provides a share extension that uses a capture token.
 - An event journal, revisions, folds, or Go modules. That was the previous
   system.
 
-The spec lists the same non-goals under purpose and scope, plus accepted
-risks (cloud model for everything; stale AI fields keep their last value).
+The spec also describes risks from cloud model use and stale AI fields.

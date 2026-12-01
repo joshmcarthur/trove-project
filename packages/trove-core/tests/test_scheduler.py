@@ -301,6 +301,15 @@ def test_reconcile_derive_and_idempotence(trove):
     assert trove.current_values(item.id)["derived"] is True
     assert trove.scheduler.reconcile() == 0
 
+    def job_finished():
+        with trove.scheduler._condition:
+            key = (processor.name, item.id)
+            return (
+                key not in trove.scheduler._running
+                and key not in trove.scheduler._pending
+            )
+
+    wait_for(job_finished)
     processor.version = 2
     assert trove.scheduler.reconcile() == 1
     wait_for(lambda: len(derives(trove, "palette@2")) == 1)

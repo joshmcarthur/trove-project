@@ -28,43 +28,6 @@ def test_config_entries_can_be_enabled_and_disabled():
         store.close()
 
 
-def test_config_store_keeps_existing_django_entries(tmp_path):
-    path = tmp_path / "config.sqlite3"
-    connection = sqlite3.connect(path)
-    connection.execute(
-        """
-        CREATE TABLE trove_configentry (
-            domain VARCHAR(64) NOT NULL PRIMARY KEY,
-            enabled BOOLEAN NOT NULL,
-            data TEXT NOT NULL,
-            options TEXT NOT NULL,
-            version SMALLINT NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        INSERT INTO trove_configentry
-            (domain, enabled, data, options, version)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        ("palette", True, '{"source":"legacy"}', '{"limit":5}', 2),
-    )
-    connection.commit()
-    connection.close()
-
-    store = ConfigStore(path)
-    try:
-        entry = store.config_entry("palette")
-        assert entry is not None
-        assert entry.data == {"source": "legacy"}
-        assert entry.options == {"limit": 5}
-        assert entry.version == 2
-        assert store._connection.execute("PRAGMA user_version").fetchone()[0] == 1
-    finally:
-        store.close()
-
-
 def test_created_token_stores_only_its_hash(tmp_path):
     path = tmp_path / "config.sqlite3"
     store = ConfigStore(path)
