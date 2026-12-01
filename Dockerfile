@@ -6,7 +6,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
@@ -18,7 +17,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 \
-    && playwright install --with-deps chromium-headless-shell \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 1990 trove \

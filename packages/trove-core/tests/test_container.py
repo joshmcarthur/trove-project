@@ -14,9 +14,18 @@ pytestmark = pytest.mark.skipif(
 
 
 def _docker(*args):
-    return subprocess.run(
-        ["docker", *args], check=True, text=True, capture_output=True, timeout=600
-    ).stdout.strip()
+    command = ["docker", *args]
+    try:
+        result = subprocess.run(
+            command, check=True, text=True, capture_output=True, timeout=600
+        )
+    except subprocess.CalledProcessError as error:
+        raise AssertionError(
+            f"{' '.join(command)} failed\n"
+            f"stdout:\n{error.stdout}\n"
+            f"stderr:\n{error.stderr}"
+        ) from error
+    return result.stdout.strip()
 
 
 def _url(container):
@@ -61,17 +70,6 @@ def test_image_starts_and_preserves_data_on_volume():
         container_created = True
         url = _url(container)
         _wait(url)
-        _docker(
-            "exec",
-            container,
-            "python",
-            "-c",
-            "from playwright.sync_api import sync_playwright; "
-            "p = sync_playwright().start(); "
-            "browser = p.chromium.launch(headless=True); "
-            "page = browser.new_page(); page.set_content('<title>ready</title>'); "
-            "assert page.title() == 'ready'; browser.close(); p.stop()",
-        )
         token = _docker(
             "exec",
             container,

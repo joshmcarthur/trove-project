@@ -76,8 +76,10 @@ docker run --rm -p 8123:8123 -v trove-data:/data trove
 ```
 
 The image starts `trove run --host 0.0.0.0` as UID 1990. A bind-mounted
-directory must be writable by that user. The image includes Chromium for the
-archive plugin.
+directory must be writable by that user. The default image does not include
+the optional archive plugin or Chromium. The archive plugin uses Playwright's
+pinned Chromium, installed separately in a development environment as shown
+in Checks.
 
 ## Checks
 

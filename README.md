@@ -97,8 +97,9 @@ uv run --all-extras ruff check .
 uv run --all-extras pytest
 ```
 
-The archive plugin uses Playwright's pinned Chromium. The container image
-installs Chromium during its build. Run the opt-in image test with
+The optional archive plugin uses Playwright's pinned Chromium. The default
+container image does not include the archive plugin or Chromium. Run the
+opt-in image test with
 `TROVE_TEST_CONTAINER=1 uv run --all-extras pytest packages/trove-core/tests/test_container.py`.
 
 Keep the core dependency set small. Plugins use the runtime plugin entry
