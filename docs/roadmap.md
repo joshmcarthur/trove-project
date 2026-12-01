@@ -7,17 +7,14 @@ else waits until the test says it is worth building.
 
 - Five fact tables with SQLite triggers, the activity API, the query layer,
   a code-type registry, and plugin loading.
-- Owner passkey, OAuth for the wall, long-lived tokens, and ingest with file
-  metadata. The iOS Shortcut posts a file and gets 201.
-- Derive jobs with reconcile and retries, palette extraction, and an agent
-  that fills a handful of hand-written types.
-- The wall SPA, Django admin, and a one-command backup.
+- Scoped bearer tokens and ingest with file metadata. The iOS Shortcut and
+  share extension can submit captures.
+- Derive jobs with reconcile and retries. Optional plugins provide palette
+  extraction and an agent that fills hand-written types.
+- The wall, command-line status, and a one-command backup.
 
 Kill criterion for the live test: after two weeks, would you miss it if it
 vanished?
-
-Auth is the largest piece of the weekend. If it runs long, the wall can start
-behind Tailscale with the owner session alone and gain OAuth later.
 
 ## Later, only when needed
 
@@ -27,8 +24,7 @@ behind Tailscale with the owner session alone and gain OAuth later.
 4. Two-stage extraction, data types, proposals, and whole-collection backfill.
 5. Per-lane budgets, purge, and upcasting.
 6. Telegram add-on.
-7. A native iOS app: sign in, register the device like Home Assistant's
-   `mobile_app`, and post files from a share extension.
+7. Sign-in and device registration for the existing iOS app.
 8. A plain-file mirror; SQLite's own `vec1` when it reaches 1.0.
 
 Do not implement roadmap items on a version 1 branch. The spec has the full

@@ -30,7 +30,7 @@ points at the original. Processors follow the same rule as people.
 
 ## Activities
 
-Every write happens inside an activity: ingest, derive, edit, decide, purge.
+Every write happens inside an activity, such as ingest, derive, or edit.
 The activity records who or what acted, when, with which model and prompt,
 at what cost, and how it ended. Activities are never purged. They are the
 derivation state, the cost ledger, and the failure record.
@@ -66,5 +66,5 @@ without them.
 Processors run as derive jobs; derivation state lives in activities. When an
 item is created, matching processors are submitted. Reconcile finds items
 that still need a successful derive at the current processor version.
-Transient errors retry; a permanent failure ends the activity as `failed`
-and shows in the admin.
+Transient errors retry; a permanent failure ends the activity as `failed`.
+Use `trove status` to see recent failures.
