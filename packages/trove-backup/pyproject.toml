@@ -1,0 +1,13 @@
+[project]
+name = "trove-backup"
+version = "0.1.0"
+description = "Backup command for Trove"
+requires-python = ">=3.13"
+dependencies = ["trove-core"]
+
+[project.entry-points."trove.cli"]
+backup = "trove_backup:register"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"

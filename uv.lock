@@ -10,6 +10,7 @@ exclude-newer-span = "PT24H"
 members = [
     "trove",
     "trove-archive",
+    "trove-backup",
     "trove-core",
     "trove-fetch",
     "trove-http",
@@ -769,6 +770,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "trove-archive" },
+    { name = "trove-backup" },
     { name = "trove-core" },
     { name = "trove-fetch" },
     { name = "trove-http" },
@@ -791,6 +793,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "trove-archive", editable = "packages/trove-archive" },
+    { name = "trove-backup", editable = "packages/trove-backup" },
     { name = "trove-core", editable = "packages/trove-core" },
     { name = "trove-fetch", editable = "packages/trove-fetch" },
     { name = "trove-http", editable = "packages/trove-http" },
@@ -826,6 +829,17 @@ requires-dist = [
     { name = "trove-core", editable = "packages/trove-core" },
     { name = "trove-fetch", editable = "packages/trove-fetch" },
 ]
+
+[[package]]
+name = "trove-backup"
+version = "0.1.0"
+source = { editable = "packages/trove-backup" }
+dependencies = [
+    { name = "trove-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "trove-core", editable = "packages/trove-core" }]
 
 [[package]]
 name = "trove-core"

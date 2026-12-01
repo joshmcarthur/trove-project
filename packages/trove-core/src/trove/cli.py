@@ -1,9 +1,14 @@
 import argparse
+import json
 from contextlib import ExitStack
+from importlib.metadata import entry_points
 from pathlib import Path
 
 from .config_store import ConfigStore
+from .context import Context
 from .file_blobs import FileBlobs
+from .models import ClaimRank
+from .models.ids import new_id
 from .sqlite_store import SqliteStore
 from .trove import Trove
 
@@ -31,13 +36,44 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--port", type=int, default=8123)
     run.add_argument("--threads", type=int, default=16)
 
+    commands.add_parser("status")
+    claim = commands.add_parser("claim")
+    claim.add_argument("item")
+    claim.add_argument("path")
+    claim.add_argument("value")
+
+    for entry_point in sorted(entry_points(group="trove.cli"), key=lambda ep: ep.name):
+        entry_point.load()(commands)
+
     args = parser.parse_args(argv)
+    if hasattr(args, "cli_handler"):
+        args.cli_handler(args)
+        return
     if args.command == "run":
         if not 1 <= args.port <= 65535:
             parser.error("--port must be between 1 and 65535")
         if args.threads < 2:
             parser.error("--threads must be at least 2")
         _run(args.host, args.port, args.threads)
+        return
+
+    if args.command in {"status", "claim"}:
+        with ExitStack() as stack:
+            config = ConfigStore(Path("config.sqlite3"))
+            stack.callback(config.close)
+            facts = SqliteStore(Path("data.sqlite3"))
+            stack.callback(facts.close)
+            trove = Trove(
+                facts=facts, blobs=FileBlobs(Path("blobs"), facts), config=config
+            )
+            trove.registry.load()
+            if args.command == "status":
+                _status(trove)
+            else:
+                try:
+                    _claim(trove, args.item, args.path, args.value)
+                except ValueError as error:
+                    parser.error(str(error))
         return
 
     store = ConfigStore(Path("config.sqlite3"))
@@ -59,6 +95,53 @@ def main(argv: list[str] | None = None) -> None:
                 parser.error(f"token not found: {args.name}")
     finally:
         store.close()
+
+
+def _status(trove: Trove) -> None:
+    print("plugins")
+    for domain, plugin in sorted(trove.registry.plugins.items()):
+        print(
+            f"  {domain}  {plugin.status}"
+            + (f"  {plugin.error}" if plugin.error else "")
+        )
+    print("failures")
+    after = None
+    count = 0
+    while count < 20:
+        activities = trove.facts.page_activities(None, None, None, after, 50)
+        if not activities:
+            break
+        for activity in activities:
+            if activity.outcome == "failed":
+                error = (activity.error or "").replace("\n", " ").strip()
+                print(
+                    f"  {activity.ended.isoformat()}  {activity.agent}  "
+                    f"{activity.kind}  {error}"
+                )
+                count += 1
+                if count == 20:
+                    break
+        last = activities[-1]
+        after = (last.ended, last.id)
+    if not count:
+        print("  none")
+
+
+def _claim(trove: Trove, item: str, path: str, raw: str) -> None:
+    if not trove.facts.page_items([item], [], [], False, None, 1):
+        raise ValueError(f"item does not exist: {item}")
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        value = raw
+    context = Context(id=new_id(), agent="owner", scopes={"internal"})
+    trove.services.call(
+        "trove",
+        "claim",
+        {"item_id": item, "path": path, "value": value, "rank": ClaimRank.PREFERRED},
+        context,
+    )
+    print(f"{item} {path}")
 
 
 def _run(host: str, port: int, threads: int) -> None:
