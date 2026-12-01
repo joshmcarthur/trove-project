@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-11-30T00:47:05.308904Z"
+exclude-newer = "2026-11-30T20:06:48.176538Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
@@ -819,12 +819,14 @@ version = "0.1.0"
 source = { editable = "packages/trove-agent" }
 dependencies = [
     { name = "pillow" },
+    { name = "pillow-heif" },
     { name = "trove-core" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pillow", specifier = ">=11" },
+    { name = "pillow-heif", specifier = ">=1" },
     { name = "trove-core", editable = "packages/trove-core" },
 ]
 

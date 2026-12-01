@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 
 from PIL import Image
+from pillow_heif import register_heif_opener
 from trove import Emit, Item, ProcessorContext, Result, TransientError
 
 SKIP_TYPES = frozenset({"color", "colour"})
@@ -139,9 +140,12 @@ def _colour_path(key: object) -> bool:
 
 
 def _image_part(item: Item, ctx: ProcessorContext) -> dict | None:
+    if item.type != "capture.image":
+        return None
     sha = ctx.values(item).get("$blob")
     if not sha:
         return None
+    register_heif_opener()
     with ctx.open_blob(sha) as file:
         with Image.open(file) as img:
             buf = io.BytesIO()

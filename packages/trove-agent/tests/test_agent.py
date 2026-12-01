@@ -3,11 +3,17 @@ import json
 import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 
 import pytest
 from pydantic import BaseModel
 from trove import REGISTRY, ConfigEntry, Context, Processor, Result, Trove
+from trove_agent import setup as setup_agent
+from trove_palette import setup as setup_palette
+from trove_pdf import setup as setup_pdf
+
+FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures"
 
 
 class CaptureImage(BaseModel):
@@ -105,8 +111,7 @@ def add_agent_types(trove):
 @pytest.fixture
 def trove():
     instance = Trove()
-    plugins = instance.registry.load([])
-    assert plugins["agent"].status == "loaded"
+    setup_agent(instance, ConfigEntry(domain="agent"))
     add_agent_types(instance)
     try:
         yield instance
@@ -127,6 +132,18 @@ def test_agent_registers_registry_processor_and_passes_cycle_check(trove):
     trove.registry._check_cycles()
     assert "capture.image" not in trove.provided(processor)
     assert "colour" in trove.provided(processor)
+
+
+def test_agent_and_palette_plugins_load_together():
+    trove = Trove()
+    try:
+        plugins = trove.registry.load([])
+        assert plugins["agent"].status == "loaded"
+        assert plugins["palette"].status == "loaded"
+        assert plugins["pdf"].status == "loaded"
+        assert trove.processors["palette"].run.__module__ == "trove_palette.processor"
+    finally:
+        trove.config.close()
 
 
 def test_agent_prompt_preserves_palette_and_records_metadata(trove, monkeypatch):
@@ -321,3 +338,123 @@ def test_missing_api_key_records_failure_without_request(trove, monkeypatch):
     assert failure.outcome == "failed"
     assert "API key" in failure.error
     assert failure.params["__trove_retry"]["transient"] is False
+
+
+@pytest.mark.parametrize(
+    "capture_type", ["capture.document", "capture.video", "capture.file"]
+)
+def test_non_image_capture_sends_text_request(trove, capture_type):
+    with trove.record("capture", Context(id="capture", agent="test")) as recorder:
+        item = recorder.item(capture_type)
+        recorder.claim(
+            item, "$blob", recorder.blob(b"not an image", "application/octet-stream")
+        )
+        recorder.claim(item, "title", "saved file")
+
+    with model_server([(200, completion([]), {})]) as server:
+        trove.config.set_config_entry(
+            ConfigEntry(
+                domain="agent",
+                options={
+                    "base_url": f"http://127.0.0.1:{server.server_port}/v1",
+                    "api_key": "test-key",
+                },
+            )
+        )
+        trove.scheduler.start()
+        wait_for(lambda: len(derivatives(trove)) == 1)
+
+    assert derivatives(trove)[0].outcome == "ok", derivatives(trove)[0].error
+    assert len(server.requests) == 1
+    content = server.requests[0][1]["messages"][1]["content"]
+    assert isinstance(content, str)
+    assert "saved file" in content
+
+
+def test_heic_image_is_sent_as_jpeg_in_spawned_worker(trove):
+    capture_image(trove, (FIXTURES / "tiny.heic").read_bytes())
+    with model_server([(200, completion([]), {})]) as server:
+        trove.config.set_config_entry(
+            ConfigEntry(
+                domain="agent",
+                options={
+                    "base_url": f"http://127.0.0.1:{server.server_port}/v1",
+                    "api_key": "test-key",
+                },
+            )
+        )
+        trove.scheduler.start()
+        wait_for(lambda: len(derivatives(trove)) == 1)
+
+    assert derivatives(trove)[0].outcome == "ok", derivatives(trove)[0].error
+    assert len(server.requests) == 1
+    image = server.requests[0][1]["messages"][1]["content"][1]["image_url"]["url"]
+    assert image.startswith("data:image/jpeg;base64,")
+    assert base64.b64decode(image.partition(",")[2]).startswith(b"\xff\xd8")
+
+
+def test_pdf_still_palette_and_agent_integration():
+    trove = Trove(scheduler_concurrency=1)
+    setup_agent(trove, ConfigEntry(domain="agent"))
+    setup_palette(trove, ConfigEntry(domain="palette"))
+    setup_pdf(trove, ConfigEntry(domain="pdf"))
+    trove.registry._check_cycles()
+    with trove.record("capture", Context(id="capture", agent="test")) as recorder:
+        document = recorder.item("capture.document")
+        recorder.claim(
+            document,
+            "$blob",
+            recorder.blob((FIXTURES / "tiny.pdf").read_bytes(), "application/pdf"),
+        )
+        recorder.claim(document, "title", "spec")
+
+    payload = completion(
+        [
+            {"type": "screenshot", "key": "spec", "claims": {"surface": "PDF spec"}},
+            {"type": "colour", "key": "#00ff00", "claims": {"hex": "#00ff00"}},
+        ]
+    )
+    try:
+        with model_server([(200, payload, {}), (200, payload, {})]) as server:
+            trove.config.set_config_entry(
+                ConfigEntry(
+                    domain="agent",
+                    options={
+                        "base_url": f"http://127.0.0.1:{server.server_port}/v1",
+                        "api_key": "test-key",
+                    },
+                )
+            )
+            trove.scheduler.start()
+            wait_for(
+                lambda: (
+                    len(derivatives(trove)) == 2
+                    and any(
+                        activity.agent == "palette@1"
+                        for activity in trove.facts.activities()
+                    )
+                )
+            )
+            assert all(activity.outcome == "ok" for activity in derivatives(trove))
+            palette = [a for a in trove.facts.activities() if a.agent == "palette@1"]
+            assert len(palette) == 1 and palette[0].outcome == "ok"
+            assert len(server.requests) == 2
+            for _, request, _ in server.requests:
+                content = request["messages"][1]["content"]
+                prompt = content if isinstance(content, str) else content[0]["text"]
+                catalogue = json.loads(
+                    prompt.split("Types:\n", 1)[1].split("\n\nJSON shape", 1)[0]
+                )
+                assert "colour" not in {row["name"] for row in catalogue}
+
+            still = trove.facts.items_by_filter({"type": "capture.image"})[0]
+            colours = trove.facts.items_by_filter({"type": "colour"})
+            assert colours
+            assert all(colour.activity_id == palette[0].id for colour in colours)
+            assert "#00ff00" not in {trove.current_values(c.id)["hex"] for c in colours}
+            links = trove.live_links({still.id}, "derived_from", "in")
+            assert {c.id for c in colours} <= {link.source_id for link in links}
+            assert trove.current_values(document.id)["title"] == "spec"
+    finally:
+        trove.scheduler.stop()
+        trove.config.close()
