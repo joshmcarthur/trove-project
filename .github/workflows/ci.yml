@@ -20,6 +20,9 @@ jobs:
       - name: Install
         run: uv sync --frozen --group dev
 
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium-headless-shell
+
       - name: Format
         run: uv run ruff format --check .
 
@@ -28,6 +31,9 @@ jobs:
 
       - name: Test
         run: uv run pytest
+
+      - name: Test wall JavaScript
+        run: node --test packages/trove-wall/tests/test_wall.mjs
 
       - name: Test core in isolation
         working-directory: packages/trove-core

@@ -355,13 +355,13 @@ def test_closed_stream_keeps_slot_until_active_reader_exits(trove):
 
 def test_plugin_routes_are_private_unless_explicitly_public(unloaded_trove, tmp_path):
     trove = unloaded_trove
-    plugin = tmp_path / "wall"
+    plugin = tmp_path / "public-test"
     plugin.mkdir()
     (plugin / "manifest.json").write_text(
         json.dumps(
             {
-                "domain": "wall",
-                "name": "wall",
+                "domain": "public-test",
+                "name": "public-test",
                 "version": "1",
                 "kind": "builtin",
                 "dependencies": ["http"],
@@ -380,20 +380,24 @@ def test_plugin_routes_are_private_unless_explicitly_public(unloaded_trove, tmp_
         "    http.add_route(entry.domain, '/private', resource)\n"
     )
     plugins = trove.registry.load([tmp_path])
-    assert plugins["wall"].status == "loaded"
+    assert plugins["public-test"].status == "loaded"
     client = TestClient(transport(trove).app())
-    assert client.simulate_get("/wall/").json == {"agent": None}
-    assert client.simulate_get("/wall/private").status_code == 401
+    assert client.simulate_get("/public-test/").json == {"agent": None}
+    assert client.simulate_get("/public-test/private").status_code == 401
     assert (
         client.simulate_get(
-            "/wall/", headers={"Authorization": "Bearer invalid"}
+            "/public-test/", headers={"Authorization": "Bearer invalid"}
         ).status_code
         == 401
     )
     token = reader(trove)
     headers = {"Authorization": f"Bearer {token}"}
-    assert client.simulate_get("/wall/", headers=headers).json == {"agent": "reader"}
-    assert client.simulate_get("/wall/private", headers=headers).status_code == 200
+    assert client.simulate_get("/public-test/", headers=headers).json == {
+        "agent": "reader"
+    }
+    assert (
+        client.simulate_get("/public-test/private", headers=headers).status_code == 200
+    )
     assert (
         client.simulate_post("/api/command", json={"type": "items/list"}).status_code
         == 401

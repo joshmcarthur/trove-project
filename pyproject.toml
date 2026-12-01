@@ -5,13 +5,17 @@ description = "Self-hosted collector: typed, linked, searchable items"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "trove-archive",
     "trove-core",
+    "trove-fetch",
     "trove-http",
     "trove-ingest",
     "trove-palette",
     "trove-pdf",
     "trove-poster",
     "trove-token-auth",
+    "trove-unfurl",
+    "trove-wall",
 ]
 
 [dependency-groups]
@@ -22,13 +26,17 @@ dev = [
 ]
 
 [tool.uv.sources]
+trove-archive = { workspace = true }
 trove-core = { workspace = true }
+trove-fetch = { workspace = true }
 trove-http = { workspace = true }
 trove-ingest = { workspace = true }
 trove-palette = { workspace = true }
 trove-pdf = { workspace = true }
 trove-poster = { workspace = true }
 trove-token-auth = { workspace = true }
+trove-unfurl = { workspace = true }
+trove-wall = { workspace = true }
 
 [tool.uv.workspace]
 members = ["packages/*"]
