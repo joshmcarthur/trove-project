@@ -44,12 +44,22 @@ re-derive from stomping a correction.
 
 ## Plugins
 
-Plugins are Django-side folders with a `manifest.json` and a `setup`
-function, in the Home Assistant style. They declare types, processors, views,
-and optional add-on processes. They read through the query layer and write
-through the recorder only.
+Plugins use a `manifest.json` and a `setup` function. Trove discovers installed
+packages through entry points and local plugins in `plugins/`. The manifest
+kind controls setup failure handling: a core plugin failure stops plugin
+loading; built-in and optional plugin failures are isolated. The kind does not
+control installation. The root project's dependencies include plugins for the
+default install. Optional plugins are available as install extras and are not
+installed by default.
 
-Ingest is the only core plugin; Trove will not start without it. Wall, palette, and agent are built-in plugins in version 1. MCP, embeddings, proposals, and Telegram are on the roadmap.
+Any discovered plugin loads by default unless its config entry disables it. A
+plugin with a missing or disabled dependency is disabled.
+
+The default install includes HTTP, token authentication, ingest, backup, and
+the wall. Ingest stores files and links; the wall provides the review page.
+Palette extraction, PDF stills, video posters, link archiving, link previews,
+and AI extraction are optional extras. Trove can capture and review items
+without them.
 
 ## Jobs
 

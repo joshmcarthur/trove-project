@@ -5,20 +5,21 @@ description = "Self-hosted collector: typed, linked, searchable items"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "trove-agent",
-    "trove-archive",
     "trove-backup",
     "trove-core",
-    "trove-fetch",
     "trove-http",
     "trove-ingest",
-    "trove-palette",
-    "trove-pdf",
-    "trove-poster",
     "trove-token-auth",
-    "trove-unfurl",
     "trove-wall",
 ]
+
+[project.optional-dependencies]
+agent = ["trove-agent"]
+archive = ["trove-archive"]
+palette = ["trove-palette"]
+pdf = ["trove-pdf"]
+poster = ["trove-poster"]
+unfurl = ["trove-unfurl"]
 
 [dependency-groups]
 dev = [

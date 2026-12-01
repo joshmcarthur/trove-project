@@ -113,11 +113,11 @@ def test_scheduler_records_corrupt_video_failure(trove):
     assert trove.facts.items_by_filter({"type": "capture.image"}) == []
 
 
-def test_manifest_declares_builtin_poster_without_plugin_dependencies():
+def test_manifest_declares_optional_poster_without_plugin_dependencies():
     manifest = json.loads(
         (Path(__file__).parents[1] / "src/trove_poster/manifest.json").read_text()
     )
 
     assert manifest["domain"] == "poster"
-    assert manifest["kind"] == "builtin"
+    assert manifest["kind"] == "optional"
     assert manifest["dependencies"] == []

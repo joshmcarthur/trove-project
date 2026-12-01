@@ -1,1 +1,1 @@
-{"domain": "agent", "name": "Agent", "version": "1", "kind": "builtin", "dependencies": []}
+{"domain": "agent", "name": "Agent", "version": "1", "kind": "optional", "dependencies": []}

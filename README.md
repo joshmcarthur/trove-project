@@ -29,6 +29,20 @@ Use `uv run trove status` to see plugin state and recent failed activities.
 Use `uv run trove claim ITEM PATH VALUE` to add a preferred claim through the
 `trove.claim` service. JSON values are parsed as JSON; other values stay text.
 
+## Optional plugins
+
+The default install includes capture, the wall, and backup support. It does not
+install optional processors. Install an optional plugin with its extra:
+
+```bash
+uv sync --extra agent
+```
+
+Available extras are `agent`, `archive`, `palette`, `pdf`, `poster`, and
+`unfurl`. Add more `--extra NAME` options to install several. Any installed
+plugin loads by default. Its config entry can disable it. The wall is included
+by default and can review captured items without these processors.
+
 The agent sends OpenAI-compatible Chat Completions requests in JSON mode. It
 uses `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, and defaults to `gpt-4o-mini`.
 Its config entry can set `api_key`, `model`, and `base_url`. For OpenRouter, set
@@ -76,16 +90,16 @@ docker run --rm -v trove-data:/data --entrypoint trove trove token create reader
 ## Development
 
 ```bash
-uv sync --group dev
-uv run playwright install chromium-headless-shell
-uv run ruff format --check .
-uv run ruff check .
-uv run pytest
+uv sync --group dev --all-extras
+uv run --all-extras playwright install chromium-headless-shell
+uv run --all-extras ruff format --check .
+uv run --all-extras ruff check .
+uv run --all-extras pytest
 ```
 
 The archive plugin uses Playwright's pinned Chromium. The container image
 installs Chromium during its build. Run the opt-in image test with
-`TROVE_TEST_CONTAINER=1 uv run pytest packages/trove-core/tests/test_container.py`.
+`TROVE_TEST_CONTAINER=1 uv run --all-extras pytest packages/trove-core/tests/test_container.py`.
 
 Keep the core dependency set small. Plugins use the runtime plugin entry
 points. Put one class in each file and follow the existing package layout.

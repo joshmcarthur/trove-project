@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from importlib.metadata import EntryPoint
 from io import BytesIO
 from pathlib import Path
 from threading import Barrier, Lock
@@ -18,7 +19,13 @@ FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures"
 
 
 @pytest.fixture
-def app():
+def app(monkeypatch):
+    entries = [
+        EntryPoint(name="http", value="trove_http", group="trove.plugins"),
+        EntryPoint(name="token_auth", value="trove_token_auth", group="trove.plugins"),
+        EntryPoint(name="ingest", value="trove_ingest", group="trove.plugins"),
+    ]
+    monkeypatch.setattr("trove.plugin_registry.entry_points", lambda **_: entries)
     trove = Trove()
     try:
         plugins = trove.registry.load([])

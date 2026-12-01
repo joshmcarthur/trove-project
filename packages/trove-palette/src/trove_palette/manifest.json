@@ -2,6 +2,6 @@
   "domain": "palette",
   "name": "Palette",
   "version": "1",
-  "kind": "builtin",
+  "kind": "optional",
   "dependencies": []
 }

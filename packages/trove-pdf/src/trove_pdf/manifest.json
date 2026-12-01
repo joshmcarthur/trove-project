@@ -1,1 +1,1 @@
-{"domain": "pdf", "name": "PDF", "version": "1", "kind": "builtin", "dependencies": []}
+{"domain": "pdf", "name": "PDF", "version": "1", "kind": "optional", "dependencies": []}

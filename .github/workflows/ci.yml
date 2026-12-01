@@ -18,19 +18,19 @@ jobs:
           enable-cache: true
 
       - name: Install
-        run: uv sync --frozen --group dev
+        run: uv sync --frozen --group dev --all-extras
 
       - name: Install Chromium
-        run: uv run playwright install --with-deps chromium-headless-shell
+        run: uv run --all-extras playwright install --with-deps chromium-headless-shell
 
       - name: Format
-        run: uv run ruff format --check .
+        run: uv run --all-extras ruff format --check .
 
       - name: Lint
-        run: uv run ruff check .
+        run: uv run --all-extras ruff check .
 
       - name: Test
-        run: uv run pytest
+        run: uv run --all-extras pytest
 
       - name: Test wall JavaScript
         run: node --test packages/trove-wall/tests/test_wall.mjs
@@ -42,4 +42,4 @@ jobs:
       - name: Test container image
         env:
           TROVE_TEST_CONTAINER: "1"
-        run: uv run pytest packages/trove-core/tests/test_container.py
+        run: uv run --all-extras pytest packages/trove-core/tests/test_container.py

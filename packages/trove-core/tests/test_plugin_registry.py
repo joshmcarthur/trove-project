@@ -39,19 +39,22 @@ def _plugin(root, domain, setup, kind="builtin", dependencies=()):
     (path / "__init__.py").write_text(setup)
 
 
-def test_broken_builtin_disabled_and_dependents_follow(tmp_path):
+@pytest.mark.parametrize("kind", ["builtin", "optional"])
+def test_broken_non_core_disabled_and_dependents_follow(tmp_path, kind):
     root = tmp_path / "plugins"
     root.mkdir()
-    _plugin(root, "good", "def setup(trove, entry): pass\n")
+    _plugin(root, "good", "def setup(trove, entry): pass\n", kind=kind)
     _plugin(
         root,
         "bad",
         "def setup(trove, entry): raise RuntimeError('boom')\n",
+        kind=kind,
     )
     _plugin(
         root,
         "needs_bad",
         "def setup(trove, entry): pass\n",
+        kind=kind,
         dependencies=("bad",),
     )
     trove = Trove()
@@ -130,7 +133,7 @@ def test_broken_core_plugin_stops_startup(tmp_path):
 def test_disabled_by_config_entry(tmp_path):
     root = tmp_path / "plugins"
     root.mkdir()
-    _plugin(root, "opt", "def setup(trove, entry): pass\n")
+    _plugin(root, "opt", "def setup(trove, entry): pass\n", kind="optional")
     trove = Trove()
     trove.config.set_config_entry(ConfigEntry(domain="opt", enabled=False))
 
@@ -180,7 +183,7 @@ def test_entry_point_plugin_loads(tmp_path, monkeypatch):
                 "domain": "workspace_plugin",
                 "name": "Workspace plugin",
                 "version": "1",
-                "kind": "builtin",
+                "kind": "optional",
                 "dependencies": [],
             }
         )
