@@ -1,39 +1,33 @@
 # Trove
 
-Trove is a self-hosted, single-user collector. Send it a file or a link and it
-catalogues it into typed, linked, searchable items. Originals are never
-modified.
-
-This is a Django 6.1 rewrite. The previous Go implementation lives on the
-[`legacy-go`](https://github.com/joshmcarthur/trove-project/tree/legacy-go)
-branch.
+Trove is a self-hosted collector. It stores files and links as typed, linked
+items in SQLite, and keeps original file content in a content-addressed blob
+store.
 
 - **Docs:** https://joshmcarthur.github.io/trove-project/
 - **Specification:** [docs/spec.md](docs/spec.md)
 - **Work queue:** GitHub issues on the `v1` milestone
 
-Version 1 is a weekend build: ingest, a wall, palette extraction, and an agent
-that fills a handful of code-declared types. Roadmap items in the spec are not
-in scope.
+## Run locally
 
-On the `small-core` branch, local plugins go in `plugins/`. The Django-era
-plugins are kept in `legacy-plugins/` as porting reference and are not loaded
-by the small-core plugin registry.
+Use Python 3.13 and [uv](https://docs.astral.sh/uv/). Install the workspace,
+create tokens, and start Trove:
 
-## Small-core server
+```bash
+uv sync --group dev
+uv run trove token create reader --scope read:all
+uv run trove token create capture --scope write:capture
+uv run trove run
+```
 
-Install the workspace with `uv sync --group dev`. Create a reader token with
-`uv run trove token create reader --scope read:all`, then start the server with
-`uv run trove run`. It opens `config.sqlite3`, `data.sqlite3`, and `blobs/` in
-the current directory. It binds to `127.0.0.1:8123` by default. Use `--host`,
-`--port`, and `--threads` to change the server settings. Use `tailscale serve`
-to publish the loopback server over Tailscale.
+Trove creates `config.sqlite3`, `data.sqlite3`, and `blobs/` in the current
+directory. The server listens on `127.0.0.1:8123`. Capture a file or link at
+`/ingest/`, or send it to the ingest endpoint with a `write:capture` token.
+Send API tokens in an `Authorization: Bearer` header.
 
-The HTTP and token-auth workspace plugins must both be installed and enabled.
-Send tokens in the `Authorization: Bearer` header. The HTTP plugin serves
-`POST /api/command`, `GET /api/subscribe`, and `GET /api/blobs/<sha>`.
-Subscriptions are bounded and have no replay; reconnecting clients must read
-the current state again.
+Use `uv run trove status` to see plugin state and recent failed activities.
+Use `uv run trove claim ITEM PATH VALUE` to add a preferred claim through the
+`trove.claim` service. JSON values are parsed as JSON; other values stay text.
 
 The agent sends OpenAI-compatible Chat Completions requests in JSON mode. It
 uses `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, and defaults to `gpt-4o-mini`.
@@ -41,32 +35,45 @@ Its config entry can set `api_key`, `model`, and `base_url`. For OpenRouter, set
 `base_url` to `https://openrouter.ai/api/v1`. For local Ollama, set it to
 `http://localhost:11434/v1` and set `api_key` to `ollama` (Ollama ignores it).
 
-Plugins that mount HTTP routes declare a dependency on `http` in their
-manifest. During `setup`, get the HTTP plugin instance from
-`trove.registry.plugins["http"].instance` and call
-`add_route(entry.domain, "/path", resource)`. Routes are mounted below the
-plugin's domain and are not mounted if setup fails. Routes require a bearer
-token by default. Pass `public=True` only for pages or assets that must load
-without a token. It applies to every method on that route. If a public request
-includes an authorization header, it must contain a valid bearer token.
-Protected resources must check the scopes in `request.context.auth` before
-performing their own operations.
+## Back up and restore
 
-The ingest plugin serves a capture page at `/ingest/`. Enter a token with
-`write:capture` to submit a file or URL. Clients can also send multipart files
-or form fields to `POST /ingest/` with a bearer token. Uploads are limited to
-512 MiB.
+Stop Trove and all other writers before backup. This is required because the
+two SQLite databases are backed up separately.
 
-The unfurl and archive plugins process captured links. Archive uses
-Playwright's headless Chromium; install it with the command below. Archive
-jobs time out after 180 seconds. A hung Playwright driver or Chromium process
-may remain after the worker is killed.
+```bash
+uv run trove backup /safe/path/trove.tar.gz
+```
+
+The archive contains both database files and `blobs/`. Restore it into a new,
+empty directory with the backup package's safe extraction helper:
+
+```bash
+uv run python -c "from trove_backup.backup import restore_tarball; restore_tarball('/safe/path/trove.tar.gz', '/safe/path/restored')"
+cd /safe/path/restored
+uv run --project /path/to/trove-project trove run
+```
+
+The restore helper rejects existing destinations and unsafe archive members.
+Keep the archive outside `blobs/`.
+
+## Container
+
+The image starts `trove run --host 0.0.0.0` as an unprivileged user. Mount a
+persistent volume at `/data`:
+
+```bash
+docker build -t trove .
+docker run --rm -p 8123:8123 -v trove-data:/data trove
+```
+
+For a bind mount, make sure the mounted directory is writable by UID 1990.
+Create tokens by running the CLI against the same volume:
+
+```bash
+docker run --rm -v trove-data:/data --entrypoint trove trove token create reader --scope read:all
+```
 
 ## Development
-
-Python 3.13, [uv](https://docs.astral.sh/uv/), Django 6.1, Django Tasks, and
-django-ox. Pin everything. Ruff, pytest, pytest-django, factory-boy, and
-Zensical live in the `dev` dependency group.
 
 ```bash
 uv sync --group dev
@@ -74,52 +81,14 @@ uv run playwright install chromium-headless-shell
 uv run ruff format --check .
 uv run ruff check .
 uv run pytest
-uv run zensical serve
 ```
 
-`playwright install chromium-headless-shell` is Playwright's pinned browser, not
-the Chrome you log into. pytest launches it for one local JS-rendered fixture.
-CI installs the same browser with `--with-deps` before pytest. Without that
-binary, the JS fixture test is skipped and the rest of the suite still uses
-fakes.
+The archive plugin uses Playwright's pinned Chromium. The container image
+installs Chromium during its build. Run the opt-in image test with
+`TROVE_TEST_CONTAINER=1 uv run pytest packages/trove-core/tests/test_container.py`.
 
-Do not use `manage.py test`. Put Django model graphs in `tests/factories.py`.
-`manage.py backup` writes a tarball; restore is unpack plus migrate. The steps
-are in [docs/getting-started.md](docs/getting-started.md).
-
-CI on pull requests to `main` runs `uv sync --frozen --group dev`, installs
-`chromium-headless-shell`, then ruff format, ruff check, and pytest.
-
-## Contributing
-
-1. Read [docs/spec.md](docs/spec.md). Version 1 is the weekend build only.
-2. Open the GitHub issue you are implementing. Issues on milestone `v1` are
-   the work queue.
-3. Do not implement roadmap items (MCP, embeddings, proposals, Telegram,
-   purge, a native iOS app, data-defined types).
-4. Follow django-for-joshmcarthur file layout (small files, one Django app)
-   except where this project overrides it. Kernel packages are `models/`,
-   `views/`, `forms/`, `services/`, `tasks/`, `queries/`, and `plugins/`.
-   Put one class in each file, and re-export from the package `__init__.py`.
-
-| Concern | Skill default | Trove v1 |
-|---------|---------------|----------|
-| Framework | Django 6 | Django 6.1 |
-| Jobs | Django Tasks + django-ox | Django Tasks + django-ox (`OxTask` on `default`) |
-| UI | Turbo + Stimulus | Wall is Preact + htm, vendored, no build step |
-| Config | settings.py | `ConfigEntry` in the `default` database; facts in `data` |
-
-The kernel issue must merge first: it ports the spike so the 13 core tests
-pass, and other `v1` issues stay blocked until that lands. One issue per
-branch.
-
-The spike is the source for the recorder, rank rules, and plugin loading.
-Do not port the spike `jobs.py` thread pool; persist derive jobs with Django
-Tasks and django-ox. Storage matches the spike: two SQLite databases and a
-`ConfigEntry` model, not `.storage/` JSON files.
-
-PR titles are Conventional Commits (`feat:`, `fix:`, `docs:`). Plugins read
-through the query layer and write through the recorder only.
+Keep the core dependency set small. Plugins use the runtime plugin entry
+points. Put one class in each file and follow the existing package layout.
 
 ## License
 
