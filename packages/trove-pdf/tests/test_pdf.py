@@ -112,5 +112,5 @@ def test_processor_contract(trove):
     assert processor.provides == ["capture.image"]
     assert processor.timeout == 120
     assert manifest["domain"] == "pdf"
-    assert manifest["kind"] == "builtin"
+    assert manifest["kind"] == "optional"
     assert manifest["dependencies"] == []

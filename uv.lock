@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-11-30T20:06:48.176538Z"
+exclude-newer = "2026-11-30T21:49:38.637014Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
@@ -770,19 +770,32 @@ name = "trove"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "trove-agent" },
-    { name = "trove-archive" },
     { name = "trove-backup" },
     { name = "trove-core" },
-    { name = "trove-fetch" },
     { name = "trove-http" },
     { name = "trove-ingest" },
-    { name = "trove-palette" },
-    { name = "trove-pdf" },
-    { name = "trove-poster" },
     { name = "trove-token-auth" },
-    { name = "trove-unfurl" },
     { name = "trove-wall" },
+]
+
+[package.optional-dependencies]
+agent = [
+    { name = "trove-agent" },
+]
+archive = [
+    { name = "trove-archive" },
+]
+palette = [
+    { name = "trove-palette" },
+]
+pdf = [
+    { name = "trove-pdf" },
+]
+poster = [
+    { name = "trove-poster" },
+]
+unfurl = [
+    { name = "trove-unfurl" },
 ]
 
 [package.dev-dependencies]
@@ -794,20 +807,20 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "trove-agent", editable = "packages/trove-agent" },
-    { name = "trove-archive", editable = "packages/trove-archive" },
+    { name = "trove-agent", marker = "extra == 'agent'", editable = "packages/trove-agent" },
+    { name = "trove-archive", marker = "extra == 'archive'", editable = "packages/trove-archive" },
     { name = "trove-backup", editable = "packages/trove-backup" },
     { name = "trove-core", editable = "packages/trove-core" },
-    { name = "trove-fetch", editable = "packages/trove-fetch" },
     { name = "trove-http", editable = "packages/trove-http" },
     { name = "trove-ingest", editable = "packages/trove-ingest" },
-    { name = "trove-palette", editable = "packages/trove-palette" },
-    { name = "trove-pdf", editable = "packages/trove-pdf" },
-    { name = "trove-poster", editable = "packages/trove-poster" },
+    { name = "trove-palette", marker = "extra == 'palette'", editable = "packages/trove-palette" },
+    { name = "trove-pdf", marker = "extra == 'pdf'", editable = "packages/trove-pdf" },
+    { name = "trove-poster", marker = "extra == 'poster'", editable = "packages/trove-poster" },
     { name = "trove-token-auth", editable = "packages/trove-token-auth" },
-    { name = "trove-unfurl", editable = "packages/trove-unfurl" },
+    { name = "trove-unfurl", marker = "extra == 'unfurl'", editable = "packages/trove-unfurl" },
     { name = "trove-wall", editable = "packages/trove-wall" },
 ]
+provides-extras = ["agent", "archive", "palette", "pdf", "poster", "unfurl"]
 
 [package.metadata.requires-dev]
 dev = [

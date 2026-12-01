@@ -195,7 +195,11 @@ Only the scheduled whole-collection pass proposes types, from clusters of items 
 
 **Deterministic processors run alongside.** The palette extractor produces up to five representative colours per run; the agent is never asked for colour values. Previously processed images are not automatically reprocessed, and their existing colour links remain.
 
-## Core
+## Original Django core design
+
+This section records the original Django design. The current small-core
+implementation uses Python packages and plugin entry points. Its plugin kinds
+and default installation are described below.
 
 The core is one Django app that owns the data model and every rule about it, laid out in small files per the django-for-joshmcarthur conventions. It has no knowledge of AI.
 
@@ -222,37 +226,47 @@ plugins/
   plugins.json          enablement and per-plugin config entries
 ```
 
-**Plugin contract.** As in a Home Assistant integration, each plugin is a folder with a `manifest.json` (domain, name, version, kind, dependencies, Python requirements) and a `setup(core, entry)` function. `setup` receives the plugin's config entry from `.storage/plugins.json` and declares:
-
-- types (Pydantic models)
-- processors
-- views, mounted under `/<plugin>/`
-- processes, for supervisord
-- templates and static files
-- rebuildable indexes it owns (never truth)
-
-Plugins read through `queries.py` and write through `activity.py` only. Each also declares whether it is core or built-in, and which plugins it needs. They are discovered from the packaged set, a `plugins/` folder (yours) and entry points (shared). Each loads independently: a broken built-in plugin is disabled and listed in the admin; a broken core plugin stops startup.
-
 **Estimated size:** version 1's core is roughly 500 to 800 lines of Python, most of it in `jobs.py`, `queries.py` and `auth.py`. A spike of the storage and job core came to about 190 lines.
 
-## Core and built-in plugins
+## Small-core plugin contract
 
-Core plugins must be present: Trove will not start without them. Built-in plugins ship with Trove and are enabled by default, but any of them can be turned off in `.storage/plugins.json`. Ingest is the only core plugin; nothing else is needed to capture and keep things.
+Each plugin package exposes a `manifest.json` with its domain, name, version,
+kind, and dependencies. Its `setup(trove, entry)` function registers its
+services, commands, types, processors, or routes. Trove discovers installed
+packages through `trove.plugins` entry points and local plugins in `plugins/`.
+The registry loads discovered plugins by default. A config entry can disable a
+plugin, and a plugin with a missing or disabled dependency is disabled.
 
-| Plugin | Kind | Role | Declares |
+The manifest kind controls setup failure handling, not installation. A `core`
+plugin setup failure stops plugin loading. A `builtin` or `optional` plugin
+setup failure is isolated. The default project's dependencies determine which
+packages ship in a normal install; optional packages use named install extras.
+`trove run` requires the HTTP plugin, but the registry does not check that every
+core plugin is installed.
+
+## Current small-core plugin classifications
+
+The default install includes the core plugins and the wall. It excludes optional
+processors. Install an optional plugin with the matching uv extra, for example
+`uv sync --extra palette`. Install several by passing several `--extra` flags.
+An installed optional plugin loads by default unless its config entry disables
+it.
+
+| Plugin | Kind | Default install | Role |
 | --- | --- | --- | --- |
-| ingest | Core | `POST` a file plus metadata. Creates a blob, an item and claims inside an `ingest` activity whose agent is the client's name. Metadata you supply (title, notes) is a preferred claim. | Views, original item types |
-| wall | Built-in, on | A JSON read API and a small SPA to view item state: grid, current values, region boxes, provisional values greyed, provenance timeline. Not a control plane. | Views, static files |
-| mcp | Built-in, roadmap | Fixed toolset: `recent`, `search`, `get` (with provenance), `claim`, `link`, `decide`. Writes are attributed to the client. | A process |
-| palette | Built-in, on | Deterministic: consumes images, emits up to five representative colour items per run, keyed by hex. | A processor, the `colour` type |
-| agent | Built-in, on | Two-stage extraction filling the registry; emits items, claims, region items with boxes, and crop blobs. Off leaves deterministic processors only. | A processor providing `REGISTRY` |
-| proposals | Built-in, roadmap; needs agent | The type discovery pass: scheduled, whole-collection, emitting `trove.proposal` items. | A scheduled processor |
-| embeddings | Built-in, roadmap | Image and text embeddings into two `sqlite-vec` indexes it owns. When off, the agent runs without correction examples. | A processor, an index |
-| telegram (later) | Built-in, roadmap | Another ingest channel, long-polling. | A process |
+| http | Core | Yes | HTTP transport required by `trove run`. |
+| token_auth | Core | Yes | Authenticates HTTP requests. |
+| ingest | Core | Yes | Captures files and links. |
+| wall | Built-in | Yes | Provides the item review page. |
+| agent | Optional | No (`agent` extra) | Extracts typed values with an AI model. |
+| archive | Optional | No (`archive` extra) | Saves a web archive of a link. |
+| palette | Optional | No (`palette` extra) | Extracts representative image colours. |
+| pdf | Optional | No (`pdf` extra) | Renders PDF pages as images. |
+| poster | Optional | No (`poster` extra) | Extracts a video poster image. |
+| unfurl | Optional | No (`unfurl` extra) | Extracts link titles and preview images. |
 
-Turning a plugin off unmounts its views, stops its processors and processes, and drops it from reconcile. Its facts stay; its indexes can be deleted and rebuilt. Turning it back on lets reconcile catch up. A plugin whose dependency is off is disabled with it. Operations (failures, budgets, plugin status, tokens) live in the Django admin and `manage.py status`, not the wall.
-
-The first build ships ingest, wall, palette and agent with a handful of hand-written types; see Build order.
+Backup support is a package, not a plugin. `trove-fetch` is a library used by
+the optional archive and unfurl plugins. Neither is a plugin kind.
 
 ## Interfaces and auth
 

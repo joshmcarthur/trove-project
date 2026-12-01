@@ -23,6 +23,17 @@ The `reader` token can read items and blobs. The `capture` token can submit
 files and links at `/ingest/`. Send the token in an `Authorization: Bearer`
 header when you use the API.
 
+The default install also includes the wall for review. Optional processors do
+not install by default. To add one, run `uv sync --extra NAME`, for example:
+
+```bash
+uv sync --extra palette
+```
+
+The available extras are `agent`, `archive`, `palette`, `pdf`, `poster`, and
+`unfurl`. Add more `--extra NAME` options to install several. An installed
+plugin loads by default unless its config entry disables it.
+
 ## Operations
 
 `trove status` shows loaded plugin states and recent failed activities.
@@ -65,14 +76,17 @@ docker run --rm -p 8123:8123 -v trove-data:/data trove
 ```
 
 The image starts `trove run --host 0.0.0.0` as UID 1990. A bind-mounted
-directory must be writable by that user. The image includes Chromium for the
-archive plugin.
+directory must be writable by that user. The default image does not include
+the optional archive plugin or Chromium. The archive plugin uses Playwright's
+pinned Chromium, installed separately in a development environment as shown
+in Checks.
 
 ## Checks
 
 ```bash
-uv run playwright install chromium-headless-shell
-uv run ruff format --check .
-uv run ruff check .
-uv run pytest
+uv sync --group dev --all-extras
+uv run --all-extras playwright install chromium-headless-shell
+uv run --all-extras ruff format --check .
+uv run --all-extras ruff check .
+uv run --all-extras pytest
 ```

@@ -9,5 +9,5 @@ class PluginManifest(BaseModel):
     domain: str
     name: str
     version: str
-    kind: Literal["builtin", "core"]
+    kind: Literal["builtin", "core", "optional"]
     dependencies: list[str] = Field(default_factory=list)

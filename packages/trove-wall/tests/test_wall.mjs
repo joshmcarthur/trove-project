@@ -109,6 +109,7 @@ test("graph retains preview, named archive, relations and derived selection", ()
   ];
   const wall = { ...graph([root.id], [root, image, archive, colour, bulb], edges) };
   assert.equal(photoSha(wall, root), "sha");
+  assert.equal(photoSha(graph([root.id], [root]), root), null);
   assert.equal(linkName(links(wall, root).find((link) => link.id === archive.id)), "Archive");
   assert.equal(links(wall, root).find((link) => link.id === colour.id).values.hex, "#336699");
   assert.equal(links(wall, image).find((link) => link.id === root.id).rel, "derived_from");
