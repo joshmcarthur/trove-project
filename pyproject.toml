@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "trove-archive",
+    "trove-backup",
     "trove-core",
     "trove-fetch",
     "trove-http",
@@ -24,6 +25,7 @@ dev = [
 
 [tool.uv.sources]
 trove-archive = { workspace = true }
+trove-backup = { workspace = true }
 trove-core = { workspace = true }
 trove-fetch = { workspace = true }
 trove-http = { workspace = true }
