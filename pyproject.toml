@@ -5,6 +5,7 @@ description = "Self-hosted collector: typed, linked, searchable items"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "trove-agent",
     "trove-archive",
     "trove-backup",
     "trove-core",
@@ -27,6 +28,7 @@ dev = [
 ]
 
 [tool.uv.sources]
+trove-agent = { workspace = true }
 trove-archive = { workspace = true }
 trove-backup = { workspace = true }
 trove-core = { workspace = true }

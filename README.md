@@ -29,6 +29,12 @@ Use `uv run trove status` to see plugin state and recent failed activities.
 Use `uv run trove claim ITEM PATH VALUE` to add a preferred claim through the
 `trove.claim` service. JSON values are parsed as JSON; other values stay text.
 
+The agent sends OpenAI-compatible Chat Completions requests in JSON mode. It
+uses `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, and defaults to `gpt-4o-mini`.
+Its config entry can set `api_key`, `model`, and `base_url`. For OpenRouter, set
+`base_url` to `https://openrouter.ai/api/v1`. For local Ollama, set it to
+`http://localhost:11434/v1` and set `api_key` to `ollama` (Ollama ignores it).
+
 ## Back up and restore
 
 Stop Trove and all other writers before backup. This is required because the

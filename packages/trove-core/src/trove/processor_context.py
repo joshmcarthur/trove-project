@@ -14,12 +14,14 @@ class ProcessorContext:
         item_id: str,
         values: dict[str, Any],
         options: dict[str, Any],
+        type_catalogue: list[dict[str, object]],
         connection: Connection,
         directory: str,
     ) -> None:
         self._item_id = item_id
         self._values = values
         self.options = options
+        self.type_catalogue = type_catalogue
         self._connection = connection
         self._directory = directory
 

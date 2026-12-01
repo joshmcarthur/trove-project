@@ -1,0 +1,20 @@
+[project]
+name = "trove-agent"
+version = "0.1.0"
+description = "Agent processor plugin for Trove"
+requires-python = ">=3.13"
+dependencies = [
+    "Pillow>=11",
+    "pillow-heif>=1",
+    "trove-core",
+]
+
+[project.entry-points."trove.plugins"]
+agent = "trove_agent"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_agent"
