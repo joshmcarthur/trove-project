@@ -10,7 +10,8 @@ from trove_perkeep import (
     CaptureRefs,
     PerkeepClient,
     PerkeepError,
-    UrlCaptureError,
+    ResponseTooLarge,
+    SearchWatch,
 )
 
 PASSWORD = "unit-test-secret"
@@ -105,6 +106,7 @@ def test_base_url_must_be_an_origin(base_url):
         {"blobRoot": "http://elsewhere.example/bs/"},
         {"blobRoot": "//elsewhere.example/bs/"},
         {"searchRoot": None},
+        {"downloadHelper": "//elsewhere.example/download/"},
         {"signing": {"publicKeyBlobRef": SIGNER, "signHandler": "sign"}},
     ],
 )
@@ -116,6 +118,35 @@ def test_discovery_roots_must_be_origin_relative(perkeep, overrides):
 
     assert raised.value.operation == "discover"
     assert raised.value.path == "/?camli.mode=config"
+
+
+FILE = "sha224-" + "b" * 56
+
+
+def test_fetch_file_uses_the_discovered_download_helper(perkeep):
+    perkeep.routes["/?camli.mode=config"] = (
+        200,
+        _discovery(downloadHelper="/ui/download/"),
+    )
+    perkeep.routes[f"/ui/download/{FILE}/"] = (200, b"12345")
+
+    assert perkeep.client().fetch_file(FILE, 5) == b"12345"
+
+
+def test_fetch_file_refuses_content_over_the_limit(perkeep):
+    perkeep.routes["/?camli.mode=config"] = (
+        200,
+        _discovery(downloadHelper="/ui/download/"),
+    )
+    perkeep.routes[f"/ui/download/{FILE}/"] = (200, b"123456")
+
+    with pytest.raises(ResponseTooLarge, match="larger than 5 bytes"):
+        perkeep.client().fetch_file(FILE, 5)
+
+
+def test_fetch_file_needs_a_download_helper(perkeep):
+    with pytest.raises(PerkeepError, match="downloadHelper"):
+        perkeep.client().fetch_file(FILE, 5)
 
 
 def test_error_keeps_status_operation_and_path_without_credentials(perkeep):
@@ -161,6 +192,47 @@ def test_watch_rejection_keeps_status_and_operation(perkeep):
     assert error.path == "/my-search/camli/search/ws"
 
 
+def test_search_watch_skips_status_frames_and_other_tags():
+    class FakeConnection:
+        def __init__(self):
+            self.messages = iter(
+                [
+                    json.dumps({"tag": "pending", "status": "ok"}),
+                    json.dumps({"tag": "other", "result": {"blobs": []}}),
+                    json.dumps({"tag": "pending", "result": {"blobs": []}}),
+                ]
+            )
+
+        def recv(self, timeout=None):
+            return next(self.messages)
+
+    watch = SearchWatch.__new__(SearchWatch)
+    watch._connection = FakeConnection()
+    watch._tag = "pending"
+    watch._path = "/my-search/camli/search/ws"
+
+    message = watch.receive(timeout=1)
+
+    assert message["tag"] == "pending"
+    assert "status" not in message
+
+
+def test_search_watch_quiet_receive_raises_timeout_error():
+    # TimeoutError is an OSError. It must not become a PerkeepError, which
+    # PendingSearchWatch treats as a lost connection and redelivers everything.
+    class QuietConnection:
+        def recv(self, timeout=None):
+            raise TimeoutError
+
+    watch = SearchWatch.__new__(SearchWatch)
+    watch._connection = QuietConnection()
+    watch._tag = "pending"
+    watch._path = "/my-search/camli/search/ws"
+
+    with pytest.raises(TimeoutError):
+        watch.receive(timeout=1)
+
+
 def test_upload_requires_confirmation_of_the_ref(perkeep):
     perkeep.routes["/bs/camli/upload"] = (200, {"received": []})
 
@@ -176,7 +248,7 @@ def test_blob_ref_cannot_change_the_request_path(perkeep):
         perkeep.client().fetch_blob("../../ui/")
 
 
-def test_capture_file_reuses_content_and_creates_one_permanode(perkeep, monkeypatch):
+def test_capture_reuses_content_and_creates_one_permanode(perkeep, monkeypatch):
     client = perkeep.client()
     uploads = []
     claims = []
@@ -200,13 +272,11 @@ def test_capture_file_reuses_content_and_creates_one_permanode(perkeep, monkeypa
         ),
     )
 
-    result = client.capture_file(
+    result = client.capture(
         b"lamp",
         mime_type="image/png",
         file_name="lamp.png",
-        title="Lamp",
-        notes="Hallway",
-        url="https://example.com/lamp",
+        attrs={"title": "Lamp", "notes": "Hallway", "url": "https://example.com/lamp"},
     )
 
     assert result == CaptureRefs(permanode_ref, file_ref, content_ref)
@@ -221,7 +291,7 @@ def test_capture_file_reuses_content_and_creates_one_permanode(perkeep, monkeypa
     ]
 
 
-def test_capture_text_is_utf8_with_text_metadata(perkeep, monkeypatch):
+def test_capture_accepts_text_bytes_and_attributes(perkeep, monkeypatch):
     client = perkeep.client()
     uploads = []
     claims = []
@@ -241,133 +311,26 @@ def test_capture_text_is_utf8_with_text_metadata(perkeep, monkeypatch):
         lambda permanode, attribute, value: claims.append((attribute, value)),
     )
 
-    result = client.capture_text("Lámpara", title="Lamp")
+    result = client.capture(
+        "Lámpara".encode(),
+        mime_type="text/plain",
+        file_name="lamp.txt",
+        attrs={"title": "Lamp", "url": "https://example.com/lamp"},
+    )
 
     assert result.content_ref == content_ref
     assert json.loads(uploads[1])["mimeType"] == "text/plain"
-    assert json.loads(uploads[1])["fileName"] == "shared-text.txt"
+    assert json.loads(uploads[1])["fileName"] == "lamp.txt"
     assert ("trove-consider", "true") in claims
     assert ("title", "Lamp") in claims
 
 
-def test_capture_url_captures_text_with_original_url(perkeep, monkeypatch):
+@pytest.mark.parametrize("attribute", ["camliContent", "trove-consider"])
+def test_capture_rejects_owned_attributes(perkeep, attribute):
     client = perkeep.client()
-    captured = []
-    monkeypatch.setattr(
-        client,
-        "capture_text",
-        lambda text, **metadata: (
-            captured.append((text, metadata))
-            or CaptureRefs("sha224-p", "sha224-f", "sha224-c")
-        ),
-    )
 
-    result = client.capture_url(
-        "https://example.com/article",
-        title="Lamp",
-        notes="Hallway",
-        data="Lámpara".encode(),
-        mime_type="text/plain; charset=utf-8",
-        file_name="article.txt",
-    )
-
-    assert captured == [
-        (
-            "Lámpara",
-            {
-                "file_name": "article.txt",
-                "title": "Lamp",
-                "notes": "Hallway",
-                "url": "https://example.com/article",
-            },
-        )
-    ]
-    assert result.permanode_ref == "sha224-p"
-
-
-def test_capture_url_captures_image_bytes(perkeep, monkeypatch):
-    client = perkeep.client()
-    captured = []
-    image = b"\x89PNG\r\nlamp"
-    monkeypatch.setattr(
-        client,
-        "capture_file",
-        lambda data, **metadata: (
-            captured.append((data, metadata))
-            or CaptureRefs("sha224-p", "sha224-f", "sha224-c")
-        ),
-    )
-
-    client.capture_url(
-        "https://example.com/lamp",
-        data=image,
-        mime_type="image/png",
-        file_name="lamp.png",
-    )
-
-    assert captured == [
-        (
-            image,
-            {
-                "mime_type": "image/png",
-                "file_name": "lamp.png",
-                "title": None,
-                "notes": None,
-                "url": "https://example.com/lamp",
-            },
-        )
-    ]
-
-
-def test_capture_url_rejects_empty_supplied_bytes(perkeep, monkeypatch):
-    client = perkeep.client()
-    monkeypatch.setattr(
-        client,
-        "capture_file",
-        lambda *args, **kwargs: pytest.fail("capture must not succeed"),
-    )
-    monkeypatch.setattr(
-        client,
-        "capture_text",
-        lambda *args, **kwargs: pytest.fail("capture must not succeed"),
-    )
-
-    with pytest.raises(UrlCaptureError, match="empty"):
-        client.capture_url(
-            "https://example.com/source",
-            data=b"",
-            mime_type="text/plain",
-        )
-
-
-def test_capture_url_metadata_only(perkeep, monkeypatch):
-    client = perkeep.client()
-    claims = []
-    monkeypatch.setattr(client, "create_permanode", lambda: "sha224-p")
-    monkeypatch.setattr(
-        client,
-        "set_attribute",
-        lambda permanode, attribute, value: claims.append(
-            (permanode, attribute, value)
-        ),
-    )
-    monkeypatch.setattr(
-        client,
-        "capture_file",
-        lambda *args, **kwargs: pytest.fail("metadata-only capture must not add bytes"),
-    )
-    result = client.capture_url(
-        "https://example.com/article",
-        title="Lamp",
-        notes="Hallway",
-    )
-    assert result == CaptureRefs("sha224-p", None, None)
-    assert claims == [
-        ("sha224-p", "trove-consider", "true"),
-        ("sha224-p", "url", "https://example.com/article"),
-        ("sha224-p", "title", "Lamp"),
-        ("sha224-p", "notes", "Hallway"),
-    ]
+    with pytest.raises(ValueError, match=attribute):
+        client.capture(b"lamp", attrs={attribute: "overridden"})
 
 
 def test_package_imports_no_trove_model():

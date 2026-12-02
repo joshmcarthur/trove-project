@@ -17,8 +17,11 @@ from .search_watch import SearchWatch
 _BLOB_REF = re.compile(r"^[a-z0-9]+-[0-9a-f]+$")
 
 
-class UrlCaptureError(ValueError):
-    """A URL capture cannot be completed directly."""
+class ResponseTooLarge(ValueError):
+    """A Perkeep response is larger than the caller's byte limit.
+
+    This is not a ``PerkeepError``: retrying cannot make the content smaller.
+    """
 
 
 def is_blob_ref(value: object) -> bool:
@@ -36,8 +39,8 @@ class CaptureRefs:
     """Stable refs produced by one deliberate capture."""
 
     permanode_ref: str
-    file_ref: str | None
-    content_ref: str | None
+    file_ref: str
+    content_ref: str
 
 
 class PerkeepClient:
@@ -105,17 +108,27 @@ class PerkeepClient:
             raise PerkeepError("upload blob", f"{ref} was not confirmed", path=path)
         return ref
 
-    def capture_file(
+    def capture(
         self,
         data: bytes,
         *,
         mime_type: str | None = None,
         file_name: str | None = None,
-        title: str | None = None,
-        notes: str | None = None,
-        url: str | None = None,
+        attrs: dict[str, str] | None = None,
     ) -> CaptureRefs:
-        """Capture one file as a new intentional-capture permanode."""
+        """Capture bytes as one new intentional-capture permanode."""
+        if not isinstance(data, bytes):
+            raise TypeError("capture data must be bytes")
+        if attrs is not None:
+            if not isinstance(attrs, dict) or not all(
+                isinstance(name, str) and isinstance(value, str)
+                for name, value in attrs.items()
+            ):
+                raise TypeError("capture attrs must map strings to strings")
+            protected = {"camliContent", "trove-consider"} & attrs.keys()
+            if protected:
+                names = ", ".join(sorted(protected))
+                raise ValueError(f"capture attrs cannot set {names}")
         content_ref = self.upload_blob(data)
         schema: dict[str, Any] = {
             "camliVersion": 1,
@@ -133,94 +146,29 @@ class PerkeepClient:
         self.set_attribute(permanode_ref, "trove-consider", "true")
         if file_name is not None:
             self.set_attribute(permanode_ref, "fileName", file_name)
-        if title is not None:
-            self.set_attribute(permanode_ref, "title", title)
-        if notes is not None:
-            self.set_attribute(permanode_ref, "notes", notes)
-        if url is not None:
-            self.set_attribute(permanode_ref, "url", url)
+        for name, value in (attrs or {}).items():
+            self.set_attribute(permanode_ref, name, value)
 
         return CaptureRefs(permanode_ref, file_ref, content_ref)
-
-    def capture_text(
-        self,
-        text: str,
-        *,
-        file_name: str = "shared-text.txt",
-        title: str | None = None,
-        notes: str | None = None,
-        url: str | None = None,
-    ) -> CaptureRefs:
-        """Capture UTF-8 text as a separate intentional-capture permanode."""
-        return self.capture_file(
-            text.encode(),
-            mime_type="text/plain",
-            file_name=file_name,
-            title=title,
-            notes=notes,
-            url=url,
-        )
-
-    def capture_url(
-        self,
-        url: str,
-        *,
-        title: str | None = None,
-        notes: str | None = None,
-        data: bytes | None = None,
-        mime_type: str | None = None,
-        file_name: str | None = None,
-    ) -> CaptureRefs:
-        """Capture URL metadata, with optional caller-supplied bytes.
-
-        This method performs no public HTTP fetching. The caller owns any fetch
-        policy and may supply bytes plus MIME and file metadata.
-        """
-        original_url = url.strip()
-        if not original_url:
-            raise UrlCaptureError("URL is empty")
-        if data is not None:
-            if not data:
-                raise UrlCaptureError("supplied URL bytes were empty")
-            normalized_mime = (
-                mime_type.split(";", 1)[0].strip().lower()
-                if mime_type is not None
-                else None
-            )
-            if normalized_mime is not None and normalized_mime.startswith("text/"):
-                try:
-                    text = data.decode("utf-8")
-                except UnicodeDecodeError as error:
-                    raise UrlCaptureError(
-                        "supplied text bytes could not be decoded"
-                    ) from error
-                return self.capture_text(
-                    text,
-                    file_name=file_name or "shared-text.txt",
-                    title=title,
-                    notes=notes,
-                    url=original_url,
-                )
-            return self.capture_file(
-                data,
-                mime_type=normalized_mime,
-                file_name=file_name,
-                title=title,
-                notes=notes,
-                url=original_url,
-            )
-        permanode_ref = self.create_permanode()
-        self.set_attribute(permanode_ref, "trove-consider", "true")
-        self.set_attribute(permanode_ref, "url", original_url)
-        if title is not None:
-            self.set_attribute(permanode_ref, "title", title)
-        if notes is not None:
-            self.set_attribute(permanode_ref, "notes", notes)
-        return CaptureRefs(permanode_ref, None, None)
 
     def fetch_blob(self, ref: str) -> bytes:
         return self._request(
             "fetch blob", self._blob_root + "camli/" + _require_ref(ref)
+        )
+
+    def fetch_file(self, file_ref: str, max_bytes: int) -> bytes:
+        """Return a file's whole content, or raise ``ResponseTooLarge``.
+
+        Uses Perkeep's download helper, which also serves files that are
+        stored as several chunks, where ``wholeRef`` is not a blob. At most
+        ``max_bytes + 1`` bytes are read.
+        """
+        if self._download_root is None:
+            raise PerkeepError("fetch file", "discovery has no downloadHelper")
+        return self._request(
+            "fetch file",
+            f"{self._download_root}{_require_ref(file_ref)}/",
+            max_bytes=max_bytes,
         )
 
     def create_permanode(self) -> str:
@@ -316,6 +264,10 @@ class PerkeepClient:
         self._search_root = self._root(config.get("searchRoot"), "searchRoot", path)
         self._sign_handler = self._root(signing.get("signHandler"), "signHandler", path)
         self._signer = signer
+        download = config.get("downloadHelper")
+        self._download_root = (
+            None if download is None else self._root(download, "downloadHelper", path)
+        )
 
     @staticmethod
     def _root(value: object, name: str, path: str) -> str:
@@ -361,12 +313,20 @@ class PerkeepClient:
         path: str,
         data: bytes | None = None,
         headers: dict[str, str] | None = None,
+        max_bytes: int | None = None,
     ) -> bytes:
         request = Request(self._origin + path, data=data, headers=headers or {})
         request.add_unredirected_header("Authorization", self._authorization)
         try:
             with urlopen(request, timeout=self._timeout) as response:
-                return response.read()
+                if max_bytes is None:
+                    return response.read()
+                length = response.headers.get("Content-Length", "")
+                declared = int(length) if length.isascii() and length.isdigit() else 0
+                body = b"" if declared > max_bytes else response.read(max_bytes + 1)
+                if declared > max_bytes or len(body) > max_bytes:
+                    raise ResponseTooLarge(f"{path} is larger than {max_bytes} bytes")
+                return body
         except HTTPError as error:
             raise PerkeepError(
                 operation,

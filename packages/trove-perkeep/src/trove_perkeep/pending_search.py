@@ -2,7 +2,9 @@ from collections.abc import Iterator
 from typing import Any
 
 from .perkeep_client import PerkeepClient
+from .perkeep_error import PerkeepError
 from .record_context import RecordContext
+from .search_watch import SearchWatch
 
 
 def pending_query(policy_identity: str, limit: int | None = None) -> dict[str, Any]:
@@ -71,3 +73,113 @@ def redispatch_pending(
     """Explicitly redispatch every pending record as a bounded context."""
     for ref in pending_refs(client, policy_identity, limit):
         yield RecordContext.load(client, ref)
+
+
+def pending_watch(
+    client: PerkeepClient,
+    policy_identity: str,
+    limit: int | None = None,
+    tag: str = "pending",
+) -> SearchWatch:
+    """Subscribe to the current authoritative pending-search query."""
+    if not isinstance(tag, str) or not tag:
+        raise ValueError("watch tag must be a non-empty string")
+    return client.watch(tag, pending_query(policy_identity, limit))
+
+
+class PendingSearchWatch:
+    """Wake-only pending search subscription with authoritative resync."""
+
+    def __init__(
+        self,
+        client: PerkeepClient,
+        policy_identity: str,
+        limit: int | None = None,
+        tag: str = "pending",
+    ) -> None:
+        self._client = client
+        self._policy_identity = policy_identity
+        self._limit = limit
+        self._tag = tag
+        self._watch: SearchWatch | None = None
+        self._active_refs: set[str] = set()
+
+    def __enter__(self) -> "PendingSearchWatch":
+        self.start()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def start(self) -> list[RecordContext]:
+        """Open the watch and resync from the authoritative search."""
+        if self._watch is None:
+            self._watch = pending_watch(
+                self._client,
+                self._policy_identity,
+                self._limit,
+                self._tag,
+            )
+        try:
+            return self._resync()
+        except Exception:
+            self.close()
+            raise
+
+    def receive(self, timeout: float | None = None) -> list[RecordContext]:
+        """Treat the next snapshot as a wake-up, then resync authoritatively.
+
+        Status frames and duplicate snapshots do not create extra work.
+
+        Raises ``TimeoutError`` when the watch is quiet. A lost connection
+        reconnects and resyncs instead.
+        """
+        if self._watch is None:
+            return self.start()
+        assert self._watch is not None
+        try:
+            self._watch.receive(timeout)
+        except PerkeepError as error:
+            if error.operation != "watch" or error.status is not None:
+                raise
+            return self.reconnect()
+        try:
+            return self._resync()
+        except Exception:
+            self.close()
+            raise
+
+    def reconnect(self) -> list[RecordContext]:
+        """Reconnect and immediately replace watch state with a fresh search."""
+        self.close()
+        self._active_refs = set()
+        self._watch = pending_watch(
+            self._client,
+            self._policy_identity,
+            self._limit,
+            self._tag,
+        )
+        try:
+            return self._resync()
+        except Exception:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        if self._watch is not None:
+            self._watch.close()
+            self._watch = None
+        self._active_refs = set()
+
+    def _resync(self) -> list[RecordContext]:
+        ordered_refs = list(
+            pending_refs(self._client, self._policy_identity, self._limit)
+        )
+        refs = set(ordered_refs)
+        changed_refs = refs - self._active_refs
+        contexts: list[RecordContext] = []
+        for ref in ordered_refs:
+            if ref in changed_refs:
+                contexts.append(RecordContext.load(self._client, ref))
+        self._active_refs = refs
+        return contexts
