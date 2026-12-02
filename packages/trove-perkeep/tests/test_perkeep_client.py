@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from trove_perkeep import PerkeepClient, PerkeepError
+from trove_perkeep import CaptureRefs, PerkeepClient, PerkeepError
 
 PASSWORD = "unit-test-secret"
 SIGNER = "sha224-" + "a" * 56
@@ -169,6 +169,80 @@ def test_upload_requires_confirmation_of_the_ref(perkeep):
 def test_blob_ref_cannot_change_the_request_path(perkeep):
     with pytest.raises(ValueError):
         perkeep.client().fetch_blob("../../ui/")
+
+
+def test_capture_file_reuses_content_and_creates_one_permanode(perkeep, monkeypatch):
+    client = perkeep.client()
+    uploads = []
+    claims = []
+    content_ref = "sha224-" + "c" * 56
+    file_ref = "sha224-" + "f" * 56
+    permanode_ref = "sha224-" + "p" * 56
+
+    def upload_blob(data):
+        uploads.append(data)
+        if data == b"lamp":
+            return content_ref
+        return file_ref
+
+    monkeypatch.setattr(client, "upload_blob", upload_blob)
+    monkeypatch.setattr(client, "create_permanode", lambda: permanode_ref)
+    monkeypatch.setattr(
+        client,
+        "set_attribute",
+        lambda permanode, attribute, value: claims.append(
+            (permanode, attribute, value)
+        ),
+    )
+
+    result = client.capture_file(
+        b"lamp",
+        mime_type="image/png",
+        file_name="lamp.png",
+        title="Lamp",
+        notes="Hallway",
+        url="https://example.com/lamp",
+    )
+
+    assert result == CaptureRefs(permanode_ref, file_ref, content_ref)
+    assert json.loads(uploads[1])["parts"] == [{"blobRef": content_ref, "size": 4}]
+    assert claims == [
+        (permanode_ref, "camliContent", file_ref),
+        (permanode_ref, "trove-consider", "true"),
+        (permanode_ref, "fileName", "lamp.png"),
+        (permanode_ref, "title", "Lamp"),
+        (permanode_ref, "notes", "Hallway"),
+        (permanode_ref, "url", "https://example.com/lamp"),
+    ]
+
+
+def test_capture_text_is_utf8_with_text_metadata(perkeep, monkeypatch):
+    client = perkeep.client()
+    uploads = []
+    claims = []
+    content_ref = "sha224-" + "d" * 56
+
+    def upload_blob(data):
+        uploads.append(data)
+        if data == "Lámpara".encode():
+            return content_ref
+        return "sha224-" + "e" * 56
+
+    monkeypatch.setattr(client, "upload_blob", upload_blob)
+    monkeypatch.setattr(client, "create_permanode", lambda: "sha224-" + "q" * 56)
+    monkeypatch.setattr(
+        client,
+        "set_attribute",
+        lambda permanode, attribute, value: claims.append((attribute, value)),
+    )
+
+    result = client.capture_text("Lámpara", title="Lamp")
+
+    assert result.content_ref == content_ref
+    assert json.loads(uploads[1])["mimeType"] == "text/plain"
+    assert json.loads(uploads[1])["fileName"] == "shared-text.txt"
+    assert ("trove-consider", "true") in claims
+    assert ("title", "Lamp") in claims
 
 
 def test_package_imports_no_trove_model():
