@@ -14,6 +14,7 @@ that fills a handful of code-declared types.
 |------|------------|
 | [Getting started](getting-started.md) | Install, first run, ingest, backup and restore, iOS Shortcut, two-week live test |
 | [Concepts](concepts.md) | Items, blobs, claims, links, activities, plugins, jobs, rank |
+| [Signing and producer provenance](signing-and-provenance.md) | Supported signer fallback, key boundaries, producer metadata and corrections |
 | [Specification](spec.md) | The v1 spec |
 | [Roadmap](roadmap.md) | Weekend build vs later work |
 | [Non-goals](non-goals.md) | What version 1 will not do |

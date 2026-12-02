@@ -1,10 +1,16 @@
+import base64
 import hashlib
 import json
 import os
 import secrets
+import socket
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from trove_perkeep import (
@@ -18,88 +24,106 @@ from trove_perkeep import (
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TROVE_TEST_PERKEEP") != "1",
-    reason="set TROVE_TEST_PERKEEP=1 to test against the pinned Perkeep image",
+    reason="set TROVE_TEST_PERKEEP=1 to test against the Perkeep sidecar",
 )
 
-# Perkeep v0.12, the release proved by the #255 sidecar spike.
-IMAGE = (
-    "ghcr.io/perkeep/perkeep@sha256:"
-    "742fa93e8c1e30a6f44a4ac6e5c98770ca8e56ff3ce968e1091b86ba61f8ea2a"
-)
-
-# First start generates the identity and config. Then switch to userpass auth,
-# because Docker port publishing defeats Perkeep's localhost auth.
-BOOTSTRAP = """
-config="$HOME/.config/perkeep/server-config.json"
-perkeepd -openbrowser=false >/tmp/bootstrap.log 2>&1 &
-pid=$!
-until [ -s "$config" ] && grep -q '"identity"' "$config"; do sleep 0.1; done
-kill "$pid"
-wait "$pid" || true
-sed -i "s/\\"auth\\": \\"localhost\\"/\\"auth\\": \\"userpass:trove:$PK_PASSWORD\\"/" \
-  "$config"
-exec perkeepd -openbrowser=false
-"""
+# Every request goes through the production sidecar proxy (#268).
+COMPOSE_FILE = Path(__file__).resolve().parents[3] / "deploy/perkeep/compose.yaml"
+PASSWORD_FILE = "/var/lib/perkeep/.config/perkeep/owner-password"
+WEBSOCKET = "/my-search/camli/search/ws"
 
 
-def _docker(*args: str, env: dict[str, str] | None = None) -> str:
-    command = ["docker", *args]
-    try:
-        result = subprocess.run(
-            command,
-            check=True,
-            text=True,
-            capture_output=True,
-            timeout=600,
-            env=None if env is None else {**os.environ, **env},
-        )
-    except subprocess.CalledProcessError as error:
-        raise AssertionError(
-            f"{' '.join(command[:2])} failed\nstderr:\n{error.stderr}"
-        ) from error
+def _compose(project: str, *args: str, check: bool = True) -> str:
+    result = subprocess.run(
+        ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), *args],
+        env={**os.environ, "TROVE_PERKEEP_PORT": "0"},
+        text=True,
+        capture_output=True,
+        timeout=600,
+    )
+    if check and result.returncode:
+        raise AssertionError(f"compose {args[0]} failed\n{result.stderr}")
     return result.stdout.strip()
 
 
+@dataclass
+class Sidecar:
+    project: str
+    host: str = ""
+    port: int = 0
+    password: str = ""
+
+    @property
+    def origin(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def up(self) -> None:
+        try:
+            _compose(self.project, "up", "--detach", "--wait")
+        except AssertionError as error:
+            logs = _compose(self.project, "logs", "--no-color", check=False)
+            raise AssertionError(f"{error}\n{logs}") from None
+        host, port = _compose(self.project, "port", "proxy", "8080").rsplit(":", 1)
+        self.host, self.port = host, int(port)
+        self.password = _compose(
+            self.project, "exec", "-T", "perkeep", "cat", PASSWORD_FILE
+        )
+
+    def down(self, *args: str, check: bool = True) -> None:
+        _compose(self.project, "down", *args, check=check)
+
+    def authorization(self) -> str:
+        token = base64.b64encode(f"owner:{self.password}".encode()).decode()
+        return f"Basic {token}"
+
+
 @pytest.fixture(scope="module")
-def perkeep() -> Iterator[tuple[str, str]]:
-    password = secrets.token_hex(16)
-    name = f"trove-perkeep-contract-{secrets.token_hex(6)}"
-    # Pass the password by environment name so it is not in the argument list.
-    _docker(
-        "run",
-        "--detach",
-        "--name",
-        name,
-        "--env",
-        "PK_PASSWORD",
-        "--publish",
-        "127.0.0.1::3179",
-        IMAGE,
-        "sh",
-        "-euc",
-        BOOTSTRAP,
-        env={"PK_PASSWORD": password},
-    )
+def sidecar() -> Iterator[Sidecar]:
+    stack = Sidecar(f"trove-perkeep-contract-{secrets.token_hex(6)}")
     try:
-        origin = "http://" + _docker("port", name, "3179/tcp").splitlines()[0]
-        deadline = time.monotonic() + 60
-        while True:
-            try:
-                PerkeepClient(origin, "trove", password, timeout=5)
-                break
-            except PerkeepError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.5)
-        yield origin, password
+        stack.up()
+        yield stack
     finally:
-        _docker("rm", "--force", name)
+        stack.down("--volumes", check=False)
 
 
 @pytest.fixture
-def client(perkeep) -> PerkeepClient:
-    origin, password = perkeep
-    return PerkeepClient(origin, "trove", password, timeout=10)
+def client(sidecar) -> PerkeepClient:
+    return PerkeepClient(sidecar.origin, "owner", sidecar.password, timeout=10)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def _http(sidecar: Sidecar, path: str, data: bytes | None = None, auth: bool = True):
+    headers = {"Authorization": sidecar.authorization()} if auth else {}
+    request = urllib.request.Request(sidecar.origin + path, data, headers)
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=10) as r:
+            return r.status, r.headers
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers
+
+
+def _upgrade(sidecar: Sidecar, auth: bool = True) -> str:
+    host = f"perkeep.test:{sidecar.port}"
+    lines = [
+        f"GET {WEBSOCKET} HTTP/1.1",
+        f"Host: {host}",
+        f"Origin: http://{host}",
+        "Connection: Upgrade",
+        "Upgrade: websocket",
+        "Sec-WebSocket-Version: 13",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+    ]
+    if auth:
+        lines.append(f"Authorization: {sidecar.authorization()}")
+    address = (sidecar.host, sidecar.port)
+    with socket.create_connection(address, timeout=10) as conn:
+        conn.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        return conn.recv(4096).split(b"\r\n", 1)[0].decode()
 
 
 def _attr_query(attribute: str, value: str, **extra) -> dict:
@@ -126,11 +150,9 @@ def test_missing_blob_keeps_status_and_operation(client):
     assert (raised.value.operation, raised.value.status) == ("fetch blob", 404)
 
 
-def test_wrong_password_is_unauthorised(perkeep):
-    origin, _ = perkeep
-
+def test_wrong_password_is_unauthorised(sidecar):
     with pytest.raises(PerkeepError) as raised:
-        PerkeepClient(origin, "trove", "wrong", timeout=5)
+        PerkeepClient(sidecar.origin, "owner", "wrong", timeout=5)
 
     assert (raised.value.operation, raised.value.status) == ("discover", 401)
 
@@ -258,19 +280,59 @@ def test_watch_reports_initial_and_changed_results(client):
 
 
 def _capture(client, data: bytes, file_name: str) -> tuple[str, str]:
-    part = client.upload_blob(data)
-    # An unsigned file schema blob. Perkeep indexes its wholeRef and sniffs
-    # its mimeType from the content bytes.
-    schema = {
-        "camliVersion": 1,
-        "camliType": "file",
-        "fileName": file_name,
-        "parts": [{"blobRef": part, "size": len(data)}],
-    }
-    file_ref = client.upload_blob(json.dumps(schema).encode())
-    permanode = client.create_permanode()
-    client.set_attribute(permanode, "camliContent", file_ref)
-    return permanode, file_ref
+    captured = client.capture_file(data, file_name=file_name)
+    return captured.permanode_ref, captured.file_ref
+
+
+def test_capture_text_and_identical_file_retain_separate_permanodes(client):
+    first = client.capture_text("Lámpara", title="Lamp")
+    second = client.capture_text("Lámpara", title="Lamp")
+
+    assert first.content_ref == second.content_ref
+    assert first.file_ref == second.file_ref
+    assert first.permanode_ref != second.permanode_ref
+    first_context = RecordContext.load(client, first.permanode_ref)
+    assert first_context.attributes["title"] == ("Lamp",)
+
+
+def test_proxy_does_not_bypass_perkeep_auth(sidecar):
+    probes = [
+        ("/?camli.mode=config", None),
+        ("/ui/", None),
+        ("/my-search/camli/search/query", b"{}"),
+        ("/sighelper/camli/sig/sign", b"json={}"),
+    ]
+    for path, data in probes:
+        assert _http(sidecar, path, data, auth=False)[0] == 401, path
+        assert _http(sidecar, path, data)[0] not in (401, 404), path
+    assert " 401 " in _upgrade(sidecar, auth=False)
+
+
+def test_root_redirects_to_ui(sidecar):
+    status, headers = _http(sidecar, "/")
+
+    assert (status, headers["Location"]) == (301, "/ui/")
+    assert _http(sidecar, "/ui/")[0] == 200
+
+
+def test_websocket_upgrade_keeps_external_host(sidecar):
+    # Perkeep rejects an upgrade whose Origin does not match Host, so this
+    # fails if the proxy rewrites Host.
+    assert " 101 " in _upgrade(sidecar)
+
+
+def test_archive_survives_down_and_up(sidecar, client):
+    # Last, so a failed restart does not break the other tests.
+    data = b"persist " + secrets.token_bytes(16)
+    ref = client.upload_blob(data)
+    password = sidecar.password
+
+    sidecar.down()
+    sidecar.up()
+
+    assert sidecar.password == password
+    restarted = PerkeepClient(sidecar.origin, "owner", password, timeout=10)
+    assert restarted.fetch_blob(ref) == data
 
 
 def test_record_context_maps_a_real_capture(client):
@@ -286,7 +348,10 @@ def test_record_context_maps_a_real_capture(client):
     assert context.content_ref == "sha224-" + hashlib.sha224(data).hexdigest()
     assert (context.mime_type, context.file_name) == ("image/png", "capture.png")
     assert context.attributes["title"] == ("Contract capture",)
-    assert context.fingerprint_inputs()["attributes"] == {"title": ["Contract capture"]}
+    assert context.fingerprint_inputs()["attributes"] == {
+        "fileName": ["capture.png"],
+        "title": ["Contract capture"],
+    }
 
 
 def test_record_context_rejects_ambiguous_camli_content(client):
