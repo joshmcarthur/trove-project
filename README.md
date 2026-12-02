@@ -1,79 +1,109 @@
 # Trove
 
-Trove is a self-hosted, single-user collector. Send it a file or a link and it
-catalogues it into typed, linked, searchable items. Originals are never
-modified.
-
-This is a Django 6.1 rewrite. The previous Go implementation lives on the
-[`legacy-go`](https://github.com/joshmcarthur/trove-project/tree/legacy-go)
-branch.
+Trove is a self-hosted collector. It stores files and links as typed, linked
+items in SQLite, and keeps original file content in a content-addressed blob
+store.
 
 - **Docs:** https://joshmcarthur.github.io/trove-project/
 - **Specification:** [docs/spec.md](docs/spec.md)
 - **Work queue:** GitHub issues on the `v1` milestone
 
-Version 1 is a weekend build: ingest, a wall, palette extraction, and an agent
-that fills a handful of code-declared types. Roadmap items in the spec are not
-in scope.
+## Run locally
 
-## Development
-
-Python 3.13, [uv](https://docs.astral.sh/uv/), Django 6.1, Django Tasks, and
-django-ox. Pin everything. Ruff, pytest, pytest-django, factory-boy, and
-Zensical live in the `dev` dependency group.
+Use Python 3.13 and [uv](https://docs.astral.sh/uv/). Install the workspace,
+create tokens, and start Trove:
 
 ```bash
 uv sync --group dev
-uv run playwright install chromium-headless-shell
-uv run ruff format --check .
-uv run ruff check .
-uv run pytest
-uv run zensical serve
+uv run trove token create reader --scope read:all
+uv run trove token create capture --scope write:capture
+uv run trove run
 ```
 
-`playwright install chromium-headless-shell` is Playwright's pinned browser, not
-the Chrome you log into. pytest launches it for one local JS-rendered fixture.
-CI installs the same browser with `--with-deps` before pytest. Without that
-binary, the JS fixture test is skipped and the rest of the suite still uses
-fakes.
+Trove creates `config.sqlite3`, `data.sqlite3`, and `blobs/` in the current
+directory. The server listens on `127.0.0.1:8123`. Capture a file or link at
+`/ingest/`, or send it to the ingest endpoint with a `write:capture` token.
+Send API tokens in an `Authorization: Bearer` header.
 
-Do not use `manage.py test`. Put Django model graphs in `tests/factories.py`.
-`manage.py backup` writes a tarball; restore is unpack plus migrate. The steps
-are in [docs/getting-started.md](docs/getting-started.md).
+Use `uv run trove status` to see plugin state and recent failed activities.
+Use `uv run trove claim ITEM PATH VALUE` to add a preferred claim through the
+`trove.claim` service. JSON values are parsed as JSON; other values stay text.
 
-CI on pull requests to `main` runs `uv sync --frozen --group dev`, installs
-`chromium-headless-shell`, then ruff format, ruff check, and pytest.
+## Optional plugins
 
-## Contributing
+The default install includes capture, the wall, and backup support. It does not
+install optional processors. Install an optional plugin with its extra:
 
-1. Read [docs/spec.md](docs/spec.md). Version 1 is the weekend build only.
-2. Open the GitHub issue you are implementing. Issues on milestone `v1` are
-   the work queue.
-3. Do not implement roadmap items (MCP, embeddings, proposals, Telegram,
-   purge, a native iOS app, data-defined types).
-4. Follow django-for-joshmcarthur file layout (small files, one Django app)
-   except where this project overrides it. Kernel packages are `models/`,
-   `views/`, `forms/`, `services/`, `tasks/`, `queries/`, and `plugins/`.
-   Put one class in each file, and re-export from the package `__init__.py`.
+```bash
+uv sync --extra agent
+```
 
-| Concern | Skill default | Trove v1 |
-|---------|---------------|----------|
-| Framework | Django 6 | Django 6.1 |
-| Jobs | Django Tasks + django-ox | Django Tasks + django-ox (`OxTask` on `default`) |
-| UI | Turbo + Stimulus | Wall is Preact + htm, vendored, no build step |
-| Config | settings.py | `ConfigEntry` in the `default` database; facts in `data` |
+Available extras are `agent`, `archive`, `palette`, `pdf`, `poster`, and
+`unfurl`. Add more `--extra NAME` options to install several. Any installed
+plugin loads by default. Its config entry can disable it. The wall is included
+by default and can review captured items without these processors.
 
-The kernel issue must merge first: it ports the spike so the 13 core tests
-pass, and other `v1` issues stay blocked until that lands. One issue per
-branch.
+The agent sends OpenAI-compatible Chat Completions requests in JSON mode. It
+uses `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, and defaults to `gpt-4o-mini`.
+Its config entry can set `api_key`, `model`, and `base_url`. For OpenRouter, set
+`base_url` to `https://openrouter.ai/api/v1`. For local Ollama, set it to
+`http://localhost:11434/v1` and set `api_key` to `ollama` (Ollama ignores it).
 
-The spike is the source for the recorder, rank rules, and plugin loading.
-Do not port the spike `jobs.py` thread pool; persist derive jobs with Django
-Tasks and django-ox. Storage matches the spike: two SQLite databases and a
-`ConfigEntry` model, not `.storage/` JSON files.
+## Back up and restore
 
-PR titles are Conventional Commits (`feat:`, `fix:`, `docs:`). Plugins read
-through the query layer and write through the recorder only.
+Stop Trove and all other writers before backup. This is required because the
+two SQLite databases are backed up separately.
+
+```bash
+uv run trove backup /safe/path/trove.tar.gz
+```
+
+The archive contains both database files and `blobs/`. Restore it into a new,
+empty directory with the backup package's safe extraction helper:
+
+```bash
+uv run python -c "from trove_backup.backup import restore_tarball; restore_tarball('/safe/path/trove.tar.gz', '/safe/path/restored')"
+cd /safe/path/restored
+uv run --project /path/to/trove-project trove run
+```
+
+The restore helper rejects existing destinations and unsafe archive members.
+Keep the archive outside `blobs/`.
+
+## Container
+
+The image starts `trove run --host 0.0.0.0` as an unprivileged user. Mount a
+persistent volume at `/data`:
+
+```bash
+docker build -t trove .
+docker run --rm -p 8123:8123 -v trove-data:/data trove
+```
+
+For a bind mount, make sure the mounted directory is writable by UID 1990.
+Create tokens by running the CLI against the same volume:
+
+```bash
+docker run --rm -v trove-data:/data --entrypoint trove trove token create reader --scope read:all
+```
+
+## Development
+
+```bash
+uv sync --group dev --all-extras
+uv run --all-extras playwright install chromium-headless-shell
+uv run --all-extras ruff format --check .
+uv run --all-extras ruff check .
+uv run --all-extras pytest
+```
+
+The optional archive plugin uses Playwright's pinned Chromium. The default
+container image does not include the archive plugin or Chromium. Run the
+opt-in image test with
+`TROVE_TEST_CONTAINER=1 uv run --all-extras pytest packages/trove-core/tests/test_container.py`.
+
+Keep the core dependency set small. Plugins use the runtime plugin entry
+points. Put one class in each file and follow the existing package layout.
 
 ## License
 

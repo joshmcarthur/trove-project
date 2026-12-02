@@ -1,0 +1,7 @@
+{
+  "domain": "palette",
+  "name": "Palette",
+  "version": "1",
+  "kind": "optional",
+  "dependencies": []
+}

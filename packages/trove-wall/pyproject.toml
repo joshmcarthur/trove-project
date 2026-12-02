@@ -1,0 +1,17 @@
+[project]
+name = "trove-wall"
+version = "0.1.0"
+description = "Live wall plugin for Trove"
+requires-python = ">=3.13"
+dependencies = [
+    "falcon>=4",
+    "trove-core",
+    "trove-http",
+]
+
+[project.entry-points."trove.plugins"]
+wall = "trove_wall"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"

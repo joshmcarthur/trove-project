@@ -1,0 +1,10 @@
+[project]
+name = "trove-fetch"
+version = "0.1.0"
+description = "Safe public HTTP fetching for Trove"
+requires-python = ">=3.13"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"

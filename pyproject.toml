@@ -5,39 +5,57 @@ description = "Self-hosted collector: typed, linked, searchable items"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "django>=6.1,<6.2",
-    "django-ox>=1.10",
-    "pydantic>=2",
-    "pillow>=11",
-    "uvicorn>=0.32",
-    "django-allauth[mfa]>=65.23.0",
-    "django-oauth-toolkit>=3.4.1",
-    "pillow-heif>=1",
-    "pypdfium2>=5.15.2",
-    "av>=19.0.2",
-    "playwright>=1.65.2",
+    "trove-backup",
+    "trove-core",
+    "trove-http",
+    "trove-ingest",
+    "trove-token-auth",
+    "trove-wall",
 ]
+
+[project.optional-dependencies]
+agent = ["trove-agent"]
+archive = ["trove-archive"]
+palette = ["trove-palette"]
+pdf = ["trove-pdf"]
+poster = ["trove-poster"]
+unfurl = ["trove-unfurl"]
 
 [dependency-groups]
 dev = [
     "ruff",
     "pytest",
-    "pytest-django",
-    "factory-boy",
     "zensical>=0.1.3",
 ]
+
+[tool.uv.sources]
+trove-agent = { workspace = true }
+trove-archive = { workspace = true }
+trove-backup = { workspace = true }
+trove-core = { workspace = true }
+trove-fetch = { workspace = true }
+trove-http = { workspace = true }
+trove-ingest = { workspace = true }
+trove-palette = { workspace = true }
+trove-pdf = { workspace = true }
+trove-poster = { workspace = true }
+trove-token-auth = { workspace = true }
+trove-unfurl = { workspace = true }
+trove-wall = { workspace = true }
+
+[tool.uv.workspace]
+members = ["packages/*"]
 
 [tool.uv]
 package = false
 
 [tool.ruff]
 target-version = "py313"
-extend-exclude = ["trove/migrations", "docs"]
+extend-exclude = ["docs"]
+include = ["packages/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "config.settings"
-pythonpath = ["."]
-testpaths = ["tests"]
+testpaths = ["packages"]

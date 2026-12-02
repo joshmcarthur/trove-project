@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS trove_configentry (
+    domain VARCHAR(64) NOT NULL PRIMARY KEY,
+    enabled BOOLEAN NOT NULL DEFAULT 1,
+    data TEXT NOT NULL DEFAULT '{}',
+    options TEXT NOT NULL DEFAULT '{}',
+    version SMALLINT NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS trove_token (
+    name VARCHAR(255) NOT NULL PRIMARY KEY,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    scopes TEXT NOT NULL,
+    created DATETIME NOT NULL
+);
