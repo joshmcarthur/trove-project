@@ -8,21 +8,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import unquote, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
-
-from trove_fetch import fetch_public_http
 
 from .perkeep_error import PerkeepError, response_detail
 from .search_watch import SearchWatch
 
 _BLOB_REF = re.compile(r"^[a-z0-9]+-[0-9a-f]+$")
-MAX_URL_CAPTURE_BYTES = 512 * 1024 * 1024
-URL_CAPTURE_UA = "Trove/0.1 (direct capture)"
-
-
-class UrlCaptureError(ValueError):
-    """A URL fetch succeeded but the outcome cannot be captured directly."""
 
 
 def is_blob_ref(value: object) -> bool:
@@ -33,12 +25,6 @@ def _require_ref(ref: str) -> str:
     if not is_blob_ref(ref):
         raise ValueError(f"invalid Perkeep blob ref: {ref!r}")
     return ref
-
-
-def _url_file_name(url: str) -> str | None:
-    path = unquote(urlsplit(url).path)
-    name = path.rstrip("/").rsplit("/", 1)[-1] if path else ""
-    return name or None
 
 
 @dataclass(frozen=True)
@@ -115,17 +101,27 @@ class PerkeepClient:
             raise PerkeepError("upload blob", f"{ref} was not confirmed", path=path)
         return ref
 
-    def capture_file(
+    def capture(
         self,
         data: bytes,
         *,
         mime_type: str | None = None,
         file_name: str | None = None,
-        title: str | None = None,
-        notes: str | None = None,
-        url: str | None = None,
+        attrs: dict[str, str] | None = None,
     ) -> CaptureRefs:
-        """Capture one file as a new intentional-capture permanode."""
+        """Capture bytes as one new intentional-capture permanode."""
+        if not isinstance(data, bytes):
+            raise TypeError("capture data must be bytes")
+        if attrs is not None:
+            if not isinstance(attrs, dict) or not all(
+                isinstance(name, str) and isinstance(value, str)
+                for name, value in attrs.items()
+            ):
+                raise TypeError("capture attrs must map strings to strings")
+            protected = {"camliContent", "trove-consider"} & attrs.keys()
+            if protected:
+                names = ", ".join(sorted(protected))
+                raise ValueError(f"capture attrs cannot set {names}")
         content_ref = self.upload_blob(data)
         schema: dict[str, Any] = {
             "camliVersion": 1,
@@ -143,87 +139,10 @@ class PerkeepClient:
         self.set_attribute(permanode_ref, "trove-consider", "true")
         if file_name is not None:
             self.set_attribute(permanode_ref, "fileName", file_name)
-        if title is not None:
-            self.set_attribute(permanode_ref, "title", title)
-        if notes is not None:
-            self.set_attribute(permanode_ref, "notes", notes)
-        if url is not None:
-            self.set_attribute(permanode_ref, "url", url)
+        for name, value in (attrs or {}).items():
+            self.set_attribute(permanode_ref, name, value)
 
         return CaptureRefs(permanode_ref, file_ref, content_ref)
-
-    def capture_text(
-        self,
-        text: str,
-        *,
-        file_name: str = "shared-text.txt",
-        title: str | None = None,
-        notes: str | None = None,
-        url: str | None = None,
-    ) -> CaptureRefs:
-        """Capture UTF-8 text as a separate intentional-capture permanode."""
-        return self.capture_file(
-            text.encode(),
-            mime_type="text/plain",
-            file_name=file_name,
-            title=title,
-            notes=notes,
-            url=url,
-        )
-
-    def capture_url(
-        self,
-        url: str,
-        *,
-        title: str | None = None,
-        notes: str | None = None,
-    ) -> CaptureRefs:
-        """Fetch a public URL and capture text or image bytes directly.
-
-        Fetching is owned by ``trove_fetch.fetch_public_http``. This method
-        preserves the original URL in a permanode claim and creates the
-        permanode only after a successful, supported text or image fetch.
-        """
-        original_url = url.strip()
-        if not original_url:
-            raise UrlCaptureError("URL is empty")
-
-        data, content_type, final_url, charset = fetch_public_http(
-            original_url,
-            max_bytes=MAX_URL_CAPTURE_BYTES,
-            user_agent=URL_CAPTURE_UA,
-        )
-        if not data:
-            raise UrlCaptureError("fetched URL was empty")
-        if len(data) > MAX_URL_CAPTURE_BYTES:
-            raise UrlCaptureError("fetched URL exceeded the capture size limit")
-
-        mime_type = content_type.split(";", 1)[0].strip().lower()
-        file_name = _url_file_name(final_url)
-        if mime_type.startswith("text/"):
-            try:
-                text = data.decode(charset)
-            except (LookupError, UnicodeDecodeError) as error:
-                raise UrlCaptureError("fetched text could not be decoded") from error
-            return self.capture_text(
-                text,
-                file_name=file_name or "shared-text.txt",
-                title=title,
-                notes=notes,
-                url=original_url,
-            )
-        if mime_type.startswith("image/"):
-            return self.capture_file(
-                data,
-                mime_type=mime_type,
-                file_name=file_name,
-                title=title,
-                notes=notes,
-                url=original_url,
-            )
-        raise UrlCaptureError(
-            f"fetched URL outcome is unsupported: {mime_type or 'unknown type'}"
-        )
 
     def fetch_blob(self, ref: str) -> bytes:
         return self._request(

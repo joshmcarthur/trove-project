@@ -280,13 +280,23 @@ def test_watch_reports_initial_and_changed_results(client):
 
 
 def _capture(client, data: bytes, file_name: str) -> tuple[str, str]:
-    captured = client.capture_file(data, file_name=file_name)
+    captured = client.capture(data, file_name=file_name)
     return captured.permanode_ref, captured.file_ref
 
 
-def test_capture_text_and_identical_file_retain_separate_permanodes(client):
-    first = client.capture_text("Lámpara", title="Lamp")
-    second = client.capture_text("Lámpara", title="Lamp")
+def test_capture_identical_bytes_retain_separate_permanodes(client):
+    first = client.capture(
+        "Lámpara".encode(),
+        mime_type="text/plain",
+        file_name="lamp.txt",
+        attrs={"title": "Lamp"},
+    )
+    second = client.capture(
+        "Lámpara".encode(),
+        mime_type="text/plain",
+        file_name="lamp.txt",
+        attrs={"title": "Lamp"},
+    )
 
     assert first.content_ref == second.content_ref
     assert first.file_ref == second.file_ref

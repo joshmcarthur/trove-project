@@ -3,7 +3,7 @@ name = "trove-perkeep"
 version = "0.1.0"
 description = "Perkeep HTTP and WebSocket protocol client for Trove"
 requires-python = ">=3.13"
-dependencies = ["trove-fetch", "websockets>=14"]
+dependencies = ["pydantic>=2.14", "trove-fetch", "websockets>=14"]
 
 [build-system]
 requires = ["uv_build>=0.9.4,<0.12"]

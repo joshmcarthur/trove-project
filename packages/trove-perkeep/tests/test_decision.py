@@ -1,0 +1,204 @@
+import datetime
+
+import pytest
+from pydantic import BaseModel, ConfigDict
+from trove_perkeep import (
+    Decision,
+    DecisionError,
+    Policy,
+    RecordContext,
+    Tool,
+    pending_query,
+)
+from trove_perkeep.perkeep_error import _DETAIL_LIMIT
+
+REF = "sha224-02cde2564993f77c8771ebd07c2c0835a9b02177cbe99c35c4288176"
+FILE_REF = "sha224-094d1b0ab257bf455ea50f6b7d15d83c320303aee052343aa4541245"
+WHOLE_REF = "sha224-7142984139ec77fb9f6158891bc087dbb5bb01370cd08798e9701e67"
+
+
+class ColourOptions(BaseModel):
+    limit: int = 5
+
+
+class NoOptions(BaseModel):
+    pass
+
+
+class SnapshotOptions(BaseModel):
+    taken: datetime.date | None = None
+
+
+COLOURS = Tool("extract_colours", "1", "Dominant colours.", ColourOptions)
+OCR = Tool("ocr", "2", "Text in an image.", NoOptions)
+SNAPSHOT = Tool("page_snapshot", "1", "Render a page.", SnapshotOptions)
+
+
+class DescribeOnlyClient:
+    """Answers describe; any other client call fails the test."""
+
+    def describe(self, ref):
+        if ref == REF:
+            attr = {"camliContent": [FILE_REF], "trove-consider": ["true"]}
+            return {"camliType": "permanode", "permanode": {"attr": attr}}
+        file = {"wholeRef": WHOLE_REF, "mimeType": "text/plain"}
+        return {"camliType": "file", "file": file}
+
+
+def _record():
+    return RecordContext.load(DescribeOnlyClient(), REF)
+
+
+def _policy(output, tools=(COLOURS, OCR, SNAPSHOT)):
+    return Policy("image-policy", "3", tools, lambda record: output)
+
+
+def test_valid_decision_selects_known_tools_in_policy_order():
+    seen = []
+
+    def choose(record):
+        seen.append(record)
+        return {
+            "tools": [
+                {"name": "ocr", "options": {}},
+                {"name": "extract_colours", "options": {"limit": 3}},
+            ],
+            "reason": "image with text",
+        }
+
+    record = _record()
+    decision = Policy("image-policy", "3", (COLOURS, OCR), choose).decide(record)
+
+    assert seen == [record]
+    assert isinstance(decision, Decision)
+    assert (decision.policy, decision.policy_version) == ("image-policy", "3")
+    assert decision.identity == "image-policy@3"
+    assert decision.reason == "image with text"
+    assert not decision.no_op
+    assert [choice.tool for choice in decision.tools] == [OCR, COLOURS]
+    assert decision.tools[1].options == ColourOptions(limit=3)
+
+
+def test_no_op_is_a_valid_decision():
+    decision = _policy({"tools": [], "reason": "not an image"}).decide(_record())
+
+    assert decision.no_op
+    assert decision.tools == ()
+    assert decision.reason == "not an image"
+
+
+def test_options_accept_json_values():
+    output = {
+        "tools": [{"name": "page_snapshot", "options": {"taken": "2024-01-01"}}],
+        "reason": "page",
+    }
+
+    decision = _policy(output).decide(_record())
+
+    assert decision.tools[0].options.taken == datetime.date(2024, 1, 1)
+
+
+def test_tool_can_require_strict_options():
+    class StrictOptions(BaseModel):
+        model_config = ConfigDict(strict=True)
+        limit: int
+
+    strict = Tool("extract_colours", "1", "Dominant colours.", StrictOptions)
+    output = {
+        "tools": [{"name": "extract_colours", "options": {"limit": "5"}}],
+        "reason": "image",
+    }
+
+    assert _policy(output, (COLOURS,)).decide(_record()).tools[0].options.limit == 5
+    with pytest.raises(DecisionError, match="extract_colours options"):
+        _policy(output, (strict,)).decide(_record())
+
+
+def _choice(name="extract_colours", **options):
+    return {"name": name, "options": options}
+
+
+@pytest.mark.parametrize(
+    ("output", "detail"),
+    [
+        (None, "output"),
+        ("extract_colours", "output"),
+        ({"reason": "missing tools"}, "tools: Field required"),
+        ({"tools": []}, "reason: Field required"),
+        ({"tools": [], "reason": ""}, "reason"),
+        ({"tools": [], "reason": "x", "outcome": "no-op"}, "outcome"),
+        ({"tools": "extract_colours", "reason": "x"}, "tools"),
+        ({"tools": [{"name": "ocr"}], "reason": "x"}, "tools.0.options"),
+        ({"tools": [_choice() | {"version": "1"}], "reason": "x"}, "version"),
+        ({"tools": [{"name": 1, "options": {}}], "reason": "x"}, "tools.0.name"),
+        ({"tools": [_choice("crop")], "reason": "x"}, "unknown tool 'crop'"),
+        (
+            {"tools": [_choice(), _choice(limit=2)], "reason": "x"},
+            "extract_colours chosen twice",
+        ),
+        ({"tools": [_choice(limit="many")], "reason": "x"}, "options: limit"),
+        ({"tools": [_choice(colour="red")], "reason": "x"}, "options: colour"),
+    ],
+)
+def test_invalid_or_partial_output_fails_explicitly(output, detail):
+    with pytest.raises(DecisionError) as raised:
+        _policy(output).decide(_record())
+
+    message = str(raised.value)
+    assert message.startswith("policy image-policy@3 returned an invalid decision")
+    assert detail in message
+
+
+@pytest.mark.parametrize(
+    ("output", "echoed"),
+    [
+        # A rejected value is never echoed.
+        ({"tools": [_choice(limit="x" * 1000)], "reason": "x"}, 0),
+        # A rejected key is named, but only up to the limit.
+        ({"tools": [_choice(**{"x" * 1000: 1})], "reason": "x"}, _DETAIL_LIMIT),
+    ],
+)
+def test_error_text_is_bounded(output, echoed):
+    with pytest.raises(DecisionError) as raised:
+        _policy(output).decide(_record())
+
+    message = str(raised.value)
+    assert "xx" * (echoed // 2 + 1) not in message
+    prefix = "policy image-policy@3 returned an invalid decision: "
+    assert len(message) <= len(prefix) + _DETAIL_LIMIT
+
+
+def test_policy_errors_propagate_unchanged():
+    def choose(record):
+        raise TimeoutError("model timed out")
+
+    with pytest.raises(TimeoutError):
+        Policy("image-policy", "3", (COLOURS,), choose).decide(_record())
+
+
+def test_identity_is_the_pending_search_marker():
+    policy = _policy({"tools": [], "reason": "x"})
+
+    query = pending_query(policy.identity)
+
+    marker = query["constraint"]["logical"]["b"]["logical"]["a"]["permanode"]
+    assert marker == {"attr": "trove-seen", "value": "image-policy@3"}
+
+
+@pytest.mark.parametrize(
+    ("build", "detail"),
+    [
+        (lambda: Policy("a@b", "1", (), lambda r: None), "must not contain '@'"),
+        (lambda: Policy("p", "1@2", (), lambda r: None), "must not contain '@'"),
+        (lambda: Policy("p\nx", "1", (), lambda r: None), "whitespace"),
+        (lambda: Tool("ocr", "1", "x", dict), "pydantic model"),
+        (lambda: Policy("p", "", (), lambda r: None), "version"),
+        (lambda: Policy("", "1", (), lambda r: None), "policy name"),
+        (lambda: Policy("p", "1", (COLOURS, COLOURS), lambda r: None), "twice"),
+        (lambda: Tool("", "1", "x", NoOptions), "tool name"),
+        (lambda: Tool("ocr", None, "x", NoOptions), "version"),
+    ],
+)
+def test_invalid_declarations_are_rejected(build, detail):
+    with pytest.raises(ValueError, match=detail):
+        build()
