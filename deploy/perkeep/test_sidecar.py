@@ -22,6 +22,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 COMPOSE_FILE = Path(__file__).with_name("compose.yaml")
+BACKUP_SCRIPT = COMPOSE_FILE.with_name("backup.sh")
+RESTORE_SCRIPT = COMPOSE_FILE.with_name("restore.sh")
 # `tailscale serve` forwards this Host. Its Origin is `https://` + this Host.
 TAILNET_HOST = "trove.tailnet.ts.net"
 
@@ -233,3 +235,158 @@ def test_perkeep_serves_root_origin_through_proxy_without_trove(sidecar):
     assert sidecar.password == password
     status, _, downloaded = sidecar.request(discovery["blobRoot"] + "camli/" + blob)
     assert status == 200 and downloaded == data
+
+
+def test_stopped_full_volume_restore_preserves_state(sidecar, tmp_path):
+    discovery = sidecar.get_json("/?camli.mode=config")
+
+    content = f"restore {uuid4()}".encode()
+    content_ref = sidecar.upload(
+        discovery["blobRoot"],
+        content,
+    )
+    file_schema = json.dumps(
+        {
+            "camliVersion": 1,
+            "camliType": "file",
+            "fileName": "restore.txt",
+            "parts": [{"blobRef": content_ref, "size": len(content)}],
+        }
+    ).encode()
+    file_ref = sidecar.upload(discovery["blobRoot"], file_schema)
+
+    title = f"restore-{uuid4().hex}"
+    permanode = _sign(
+        sidecar,
+        discovery,
+        {"camliType": "permanode", "random": uuid4().hex},
+    )
+    _sign(
+        sidecar,
+        discovery,
+        {
+            "camliType": "claim",
+            "claimType": "add-attribute",
+            "permaNode": permanode,
+            "attribute": "camliContent",
+            "value": file_ref,
+            "claimDate": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        },
+    )
+    _sign(
+        sidecar,
+        discovery,
+        {
+            "camliType": "claim",
+            "claimType": "set-attribute",
+            "permaNode": permanode,
+            "attribute": "title",
+            "value": title,
+            "claimDate": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        },
+    )
+
+    query = json.dumps(
+        {"constraint": {"permanode": {"attr": "title", "value": title}}}
+    ).encode()
+    for _ in range(20):
+        found = sidecar.get_json(discovery["searchRoot"] + "camli/search/query", query)
+        if any(item["blob"] == permanode for item in found.get("blobs") or []):
+            break
+        time.sleep(0.5)
+    else:
+        raise AssertionError(f"search did not find {permanode}")
+
+    password = sidecar.password
+    identity = sidecar.compose(
+        "exec",
+        "-T",
+        "perkeep",
+        "sed",
+        "-n",
+        's/.*"identity": *"\\([^"]*\\)".*/\\1/p',
+        "/var/lib/perkeep/.config/perkeep/client-config.json",
+    )
+    archive = tmp_path / "perkeep.tar.gz"
+    subprocess.run(
+        [
+            str(BACKUP_SCRIPT),
+            "--project",
+            sidecar.project,
+            "--output",
+            str(archive),
+        ],
+        cwd=COMPOSE_FILE.parent.parent,
+        env={**os.environ, "TROVE_PERKEEP_PORT": str(sidecar.port)},
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=600,
+    )
+    assert oct(archive.stat().st_mode & 0o777) == "0o600"
+
+    subprocess.run(
+        [
+            str(RESTORE_SCRIPT),
+            "--project",
+            sidecar.project,
+            "--archive",
+            str(archive),
+            "--confirm-clean-restore",
+        ],
+        cwd=COMPOSE_FILE.parent.parent,
+        env={**os.environ, "TROVE_PERKEEP_PORT": str(sidecar.port)},
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=600,
+    )
+    sidecar.up()
+
+    assert sidecar.password == password
+    restored_identity = sidecar.compose(
+        "exec",
+        "-T",
+        "perkeep",
+        "sed",
+        "-n",
+        's/.*"identity": *"\\([^"]*\\)".*/\\1/p',
+        "/var/lib/perkeep/.config/perkeep/client-config.json",
+    )
+    assert restored_identity == identity
+
+    status, _, downloaded = sidecar.request(
+        discovery["blobRoot"] + "camli/" + content_ref
+    )
+    assert status == 200
+    assert downloaded == content
+
+    restored_discovery = sidecar.get_json("/?camli.mode=config")
+    assert (
+        restored_discovery["signing"]["publicKeyBlobRef"]
+        == discovery["signing"]["publicKeyBlobRef"]
+    )
+    restored_claim = _sign(
+        sidecar,
+        restored_discovery,
+        {
+            "camliType": "claim",
+            "claimType": "set-attribute",
+            "permaNode": permanode,
+            "attribute": "trove-restore-verified",
+            "value": "true",
+            "claimDate": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        },
+    )
+    assert restored_claim.startswith("sha224-")
+
+    found = None
+    for _ in range(20):
+        found = sidecar.get_json(
+            restored_discovery["searchRoot"] + "camli/search/query", query
+        )
+        if any(item["blob"] == permanode for item in found.get("blobs") or []):
+            break
+        time.sleep(0.5)
+    assert found is not None
+    assert any(item["blob"] == permanode for item in found.get("blobs") or [])
