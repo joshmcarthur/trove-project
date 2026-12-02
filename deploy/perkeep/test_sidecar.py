@@ -22,6 +22,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 COMPOSE_FILE = Path(__file__).with_name("compose.yaml")
+# `tailscale serve` forwards this Host. Its Origin is `https://` + this Host.
+TAILNET_HOST = "trove.tailnet.ts.net"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -106,11 +108,10 @@ class Sidecar:
         return ref
 
     def upgrade(self, path, auth=True):
-        host = f"perkeep.test:{self.port}"
         lines = [
             f"GET {path} HTTP/1.1",
-            f"Host: {host}",
-            f"Origin: http://{host}",
+            f"Host: {TAILNET_HOST}",
+            f"Origin: https://{TAILNET_HOST}",
             "Connection: Upgrade",
             "Upgrade: websocket",
             "Sec-WebSocket-Version: 13",
@@ -135,6 +136,28 @@ def sidecar():
         stack.compose("down", "--volumes", check=False)
 
 
+def test_default_config_publishes_loopback_only():
+    env = {k: v for k, v in os.environ.items() if k != "TROVE_PERKEEP_PORT"}
+    result = subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE_FILE), "config", "--format", "json"],
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    config = json.loads(result.stdout)
+    services = config["services"]
+
+    published = {
+        name: [port["host_ip"] for port in service.get("ports") or []]
+        for name, service in services.items()
+    }
+    assert published == {"perkeep": [], "proxy": ["127.0.0.1"]}
+    assert set(services["perkeep"]["networks"]) == {"private"}
+    assert config["networks"]["private"]["internal"] is True
+
+
 def _sign(sidecar, discovery, claim):
     signing = discovery["signing"]
     claim = {"camliVersion": 1, "camliSigner": signing["publicKeyBlobRef"], **claim}
@@ -157,13 +180,17 @@ def test_perkeep_serves_root_origin_through_proxy_without_trove(sidecar):
     assert " 401 " in sidecar.upgrade(ws_path, auth=False)
 
     discovery = sidecar.get_json(config)
-    for root in ("blobRoot", "searchRoot", "jsonSignRoot", "uiRoot"):
-        assert discovery[root].startswith("/"), (root, discovery[root])
     assert discovery["searchRoot"] + "camli/search/ws" == ws_path
     assert discovery["signing"]["signHandler"] == sign_path
 
-    status, headers, _ = sidecar.request("/")
-    assert status in (301, 302) and headers["Location"] == "/ui/"
+    # Loopback Host, then the Host that `tailscale serve` forwards.
+    for sent in ({}, {"Host": TAILNET_HOST}):
+        seen = sidecar.get_json(config, headers=sent)
+        for root in ("blobRoot", "searchRoot", "jsonSignRoot", "uiRoot"):
+            assert seen[root] == discovery[root], (sent, root, seen[root])
+            assert seen[root].startswith("/"), (root, seen[root])
+        status, headers, _ = sidecar.request("/", headers=sent)
+        assert status in (301, 302) and headers["Location"] == "/ui/", sent
     assert sidecar.request(discovery["uiRoot"])[0] == 200
 
     data = f"sidecar {uuid4()}".encode()
