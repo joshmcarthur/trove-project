@@ -10,7 +10,6 @@ from .perkeep_client import (
     CaptureRefs,
     PerkeepClient,
     ResponseTooLarge,
-    UrlCaptureError,
 )
 from .perkeep_error import PerkeepError
 from .record_context import FingerprintInputs, RecordContext, RecordShapeError
@@ -42,5 +41,4 @@ __all__ = [
     "ToolChoice",
     "ToolInput",
     "ToolRun",
-    "UrlCaptureError",
 ]

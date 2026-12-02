@@ -115,6 +115,28 @@ Producer metadata explains why equivalent claims exist:
 Duplicate claims do not require deletion. Preserve their provenance and resolve
 the current value through normal Perkeep claim resolution and Trove rank policy.
 
+## Observation and recovery: bounded duplicates
+
+The pending search `trove-consider=true AND NOT trove-seen=<policy identity>`,
+followed through every `continue` page, is the only authority for what needs
+work. A WebSocket message is a wake-up hint. It can repeat, arrive late, be
+capped by its search limit, or be lost with the connection. Never treat a
+message, one page, a recent-time window or a blob-ref order as complete.
+
+Duplicate work is bounded and accepted:
+
+- each worker dispatches a pending record once per search pass;
+- a reconnect delivers still-pending records once more on the new connection;
+- two workers that both observe a record before either writes `trove-seen` both
+  dispatch it. The multi-valued marker then resolves to one policy identity;
+- a tool output claimed without a `trove-seen` marker leaves the record pending.
+  A retry reuses the output and writes only the missing marker;
+- `trove-seen` does not invalidate on later input claims. A new policy
+  identity reprocesses a record, and an explicit force will (#277).
+
+The Perkeep contract tests in `packages/trove-perkeep/tests/test_perkeep_contract.py`
+check this against the pinned sidecar.
+
 ## Key protection and verification
 
 Private signing rings belong only in protected Perkeep state. Operators must:
