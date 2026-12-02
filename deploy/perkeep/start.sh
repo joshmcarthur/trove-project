@@ -6,6 +6,8 @@ mkdir -p "$config"
 if [ ! -s "$config/owner-password" ]; then
   od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$config/owner-password"
 fi
+chown 1990:1990 "$config/owner-password" 2>/dev/null || true
+chmod 0600 "$config/owner-password"
 # The client config records the key ID. Rebuild it if a start stopped
 # between writing the key and writing the config.
 if [ ! -s "$config/identity-secring.gpg" ]; then
