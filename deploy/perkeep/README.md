@@ -98,9 +98,78 @@ key. `up` starts the same archive again.
 
 ## Back up
 
-Stop the stack, then copy the complete `trove-perkeep_perkeep-data` volume. The
-volume holds the blobs, the index, the owner password and the private signing
-key. Treat every copy as secret.
+Run from the repository root:
+
+```bash
+deploy/perkeep/backup.sh --output /safe/location/perkeep.tar.gz
+```
+
+The script stops every service in the Perkeep Compose project, then uses a
+read-only one-shot container to archive the complete named volume. The archive
+holds blobs, the index, owner password, client configuration and private
+signing key. It is created with mode `0600`.
+
+Treat the unencrypted tar as secret state. It must not enter source control,
+logs, shared directories or ordinary cloud backups. Produce an encrypted copy
+before it leaves trusted host storage. For example, with GPG in a recipient
+encrypted mode:
+
+```bash
+gpg --encrypt --recipient your-key-id /safe/location/perkeep.tar.gz
+chmod 0600 /safe/location/perkeep.tar.gz.gpg
+shred -u /safe/location/perkeep.tar.gz
+```
+
+Use age or a managed encrypted storage volume if GPG is not installed. The
+requirement is authenticated host-side encryption of the complete archive,
+not only of the database or blob directory.
+
+Do not use `docker cp` or copy the volume while Perkeep is running. Backup
+material must remain readable only by the operator's backup account.
+
+## Retention and ownership
+
+The Perkeep archive administrator is accountable for backup creation,
+encryption, retention, access, deletion and restore tests. No application
+process holds or rotates these credentials.
+
+Use a 7-daily / 4-weekly / 12-monthly rotation unless a stronger local policy
+exists. Record the policy and the exact encrypted backup location outside
+backup material. Remove superseded copies, their plaintext originals and
+shredded staging files together. A retained backup may preserve bytes that
+normal logical deletion removes from live storage.
+
+Run a restore drill quarterly and after a Perkeep or Compose sidecar change.
+The exact automated container drill is
+`deploy/perkeep/test_sidecar.py::test_stopped_full_volume_restore_preserves_state`.
+
+## Clean restore
+
+Restore must use a stopped, clean volume. The command refuses unless the
+operator explicitly confirms that it will delete the existing archive.
+
+```bash
+deploy/perkeep/restore.sh \
+  --archive /safe/location/perkeep.tar.gz \
+  --confirm-clean-restore
+docker compose -f deploy/perkeep/compose.yaml up --detach --wait
+```
+
+The restore script deletes the Compose project containers and named volume,
+creates the volume again, and extracts the archive. Then start Perkeep and
+verify these items before resume of Trove or any capture writer:
+
+1. The owner password in `.config/perkeep/owner-password` still authenticates.
+2. `.config/perkeep/client-config.json` and `identity-secring.gpg` keep the
+   same signing identity.
+3. A known blob can be downloaded byte-for-byte.
+4. A known permanode, file content, title, and claims are visible.
+5. Search finds the known permanode and a newly signed claim still verifies.
+6. A new signed claim is accepted by the signing handler.
+
+Resume only after all checks pass. If they fail, stop the stack and keep the
+new volume out of normal service. Diagnose from a copy of the archive and
+volume; do not start old and restored writers together.
 
 ## Delete everything
 
