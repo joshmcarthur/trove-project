@@ -141,6 +141,11 @@ install a derived image from `uv.lock`. Importing the package registers the
 HEIF opener in Pillow's process-wide registry. A derived image can install the
 package, but no loader runs it yet, and the terminal decision and `trove-seen`
 claims for a run are still #276.
+`redispatch_policy` is the explicit recovery runner for an offline or restarted
+Trove process. It uses the authoritative pending search normally and an
+all-considered-capture search for `force=True`. Optional title text filters
+selected records. The result reports selected, skipped, succeeded and failed
+record refs, and malformed or failed records do not stop later redispatch work.
 
 ## Derivation
 

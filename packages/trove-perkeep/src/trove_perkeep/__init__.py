@@ -1,10 +1,13 @@
 from .decision import Decision, DecisionError, Policy, Tool, ToolChoice, ToolInput
 from .pending_search import (
     PendingSearchWatch,
+    RedispatchSummary,
+    considered_refs,
     pending_query,
     pending_refs,
     pending_watch,
     redispatch_pending,
+    redispatch_policy,
 )
 from .perkeep_client import (
     CaptureRefs,
@@ -26,6 +29,8 @@ __all__ = [
     "PerkeepError",
     "PendingSearchWatch",
     "Policy",
+    "RedispatchSummary",
+    "considered_refs",
     "pending_query",
     "pending_refs",
     "pending_watch",
@@ -34,6 +39,7 @@ __all__ = [
     "ResponseTooLarge",
     "recover_seen",
     "redispatch_pending",
+    "redispatch_policy",
     "run_tools",
     "SearchWatch",
     "settle",
