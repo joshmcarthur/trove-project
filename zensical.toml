@@ -11,8 +11,10 @@ nav = [
   { "Home" = "index.md" },
   { "Getting started" = "getting-started.md" },
   { "Concepts" = "concepts.md" },
+  { "Signing and provenance" = "signing-and-provenance.md" },
   { "Specification" = "spec.md" },
   { "Roadmap" = "roadmap.md" },
   { "Non-goals" = "non-goals.md" },
+  { "Deletion and purge" = "deletion-and-purge.md" },
   { "Contributing" = "contributing.md" },
 ]
