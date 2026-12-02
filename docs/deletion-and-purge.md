@@ -39,15 +39,18 @@ record.
 
 ## Backups
 
-A stopped full-volume Perkeep backup holds blobs, index, configuration, and
-signing keys (#249). Because logical delete leaves the bytes in storage, expect
-a backup taken afterwards to hold them too. This was not tested directly.
-Removing bytes from live storage does not change existing backups. Treat every
-backup as secret state. Backup retention and encryption are not yet specified (open risk in #249). Until they
-are, tell users that deleted content can persist in backups. The small-core
-`trove backup` command ([getting started](getting-started.md)) copies the blob
-directory, so it keeps deleted blobs as well. It does not back up a Perkeep
-volume.
+A stopped full-volume Perkeep backup holds blobs, index, configuration, owner
+password and signing keys (#249). The sidecar runbook provides the exact
+backup and clean restore commands. Because logical delete leaves the bytes in
+storage, every backup taken after capture can retain deleted content.
+Removing bytes from live storage does not change existing backups.
+
+Treat every plaintext archive and every encrypted copy as secret state.
+The operator owns encryption, 7-daily / 4-weekly / 12-monthly retention,
+access and secure deletion. The small-core `trove backup` command
+([getting started](getting-started.md)) copies only Trove's SQLite databases
+and blob directory. It does not back up a Perkeep volume. Use the Perkeep
+sidecar workflow for a complete Perkeep archive.
 
 ## Administrator checklist
 

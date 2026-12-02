@@ -98,7 +98,8 @@ Private signing rings belong only in protected Perkeep state. Operators must:
 
 1. prevent private-key export and world-readable storage;
 2. include signing state in protected backup and restore operations;
-3. verify that restores preserve signing continuity;
+3. verify that restores preserve signing continuity with the automated sidecar
+   restore drill or the exact documented checks;
 4. treat backup material as secret state;
 5. rotate or replace keys through an explicit, documented procedure.
 
