@@ -3,7 +3,7 @@ from typing import Any
 
 from .perkeep_client import PerkeepClient
 from .perkeep_error import PerkeepError
-from .record_context import RecordContext
+from .record_context import RecordContext, RecordShapeError
 from .search_watch import SearchWatch
 
 
@@ -178,8 +178,15 @@ class PendingSearchWatch:
         refs = set(ordered_refs)
         changed_refs = refs - self._active_refs
         contexts: list[RecordContext] = []
+        loaded_refs: set[str] = set()
         for ref in ordered_refs:
             if ref in changed_refs:
-                contexts.append(RecordContext.load(self._client, ref))
-        self._active_refs = refs
+                try:
+                    contexts.append(RecordContext.load(self._client, ref))
+                    loaded_refs.add(ref)
+                except RecordShapeError:
+                    continue
+            elif ref in self._active_refs:
+                loaded_refs.add(ref)
+        self._active_refs = loaded_refs
         return contexts

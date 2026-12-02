@@ -1,7 +1,6 @@
 import os
 import subprocess
 import time
-import urllib.request
 from pathlib import Path
 from uuid import uuid4
 
@@ -28,23 +27,18 @@ def _docker(*args):
     return result.stdout.strip()
 
 
-def _url(container):
-    port = _docker("port", container, "8123/tcp").rsplit(":", 1)[1]
-    return f"http://127.0.0.1:{port}/ingest/"
-
-
-def _wait(url):
+def _wait_container(container):
     for _ in range(30):
         try:
-            with urllib.request.urlopen(url, timeout=1) as response:
-                assert response.status == 200
+            status = _docker("inspect", "-f", "{{.State.Status}}", container)
+            assert status == "running"
             return
-        except OSError:
+        except AssertionError:
             time.sleep(1)
-    raise TimeoutError(f"container did not serve {url}")
+    raise TimeoutError("container did not stay running")
 
 
-def test_image_starts_and_preserves_data_on_volume():
+def test_image_starts_perkeep_runtime_without_optional_tools():
     root = Path(__file__).resolve().parents[3]
     suffix = uuid4().hex
     image = f"trove-container-test:{suffix}"
@@ -61,55 +55,42 @@ def test_image_starts_and_preserves_data_on_volume():
             "-d",
             "--name",
             container,
-            "-p",
-            "127.0.0.1::8123",
             "-v",
-            f"{volume}:/data",
+            f"{volume}:/var/lib/trove",
+            "-e",
+            "TROVE_PERKEEP_ORIGIN=http://127.0.0.1:1",
+            "-e",
+            "TROVE_PERKEEP_PASSWORD=test-only",
+            "-e",
+            "TROVE_PERKEEP_TIMEOUT=1",
             image,
         )
         container_created = True
-        url = _url(container)
-        _wait(url)
-        token = _docker(
-            "exec",
-            container,
-            "trove",
-            "token",
-            "create",
-            "smoke",
-            "--scope",
-            "write:capture",
+        _wait_container(container)
+        healthcheck = _docker(
+            "inspect", "-f", "{{json .Config.Healthcheck}}", container
         )
-        body = (
-            b'--boundary\r\nContent-Disposition: form-data; name="file"; '
-            b'filename="smoke.txt"\r\nContent-Type: text/plain\r\n\r\n'
-            b"container smoke\r\n--boundary--\r\n"
-        )
-        request = urllib.request.Request(
-            url,
-            data=body,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "multipart/form-data; boundary=boundary",
-            },
-        )
-        with urllib.request.urlopen(request, timeout=10) as response:
-            assert response.status == 201
-        _docker("restart", container)
-        _wait(_url(container))
-        assert "smoke" in _docker("exec", container, "trove", "token", "list")
+        assert "trove-perkeep-ready" in healthcheck
         _docker(
             "exec",
             container,
             "python",
             "-c",
-            "import hashlib, sqlite3; from pathlib import Path; "
-            "data = b'container smoke'; sha = hashlib.sha256(data).hexdigest(); "
-            "assert (Path('/data/blobs') / sha[:2] / sha).read_bytes() == data; "
-            "assert Path('/data/config.sqlite3').is_file(); "
-            "assert not Path('/data/.secret-key').exists(); "
-            "assert sqlite3.connect('/data/data.sqlite3').execute("
-            "'SELECT COUNT(*) FROM trove_item').fetchone()[0] == 1",
+            "import importlib.util, pwd, pathlib; "
+            "assert pwd.getpwuid(__import__('os').getuid()).pw_name == 'trove'; "
+            "assert importlib.util.find_spec('PIL') is None; "
+            "assert importlib.util.find_spec('pyheif') is None; "
+            "pathlib.Path('/var/lib/trove/state').write_text('kept')",
+        )
+        _docker("restart", container)
+        _wait_container(container)
+        _docker(
+            "exec",
+            container,
+            "python",
+            "-c",
+            "from pathlib import Path; "
+            "assert Path('/var/lib/trove/state').read_text() == 'kept'",
         )
     finally:
         if container_created:

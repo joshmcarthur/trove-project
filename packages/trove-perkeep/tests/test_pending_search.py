@@ -246,3 +246,33 @@ def test_pending_search_watch_close_and_restart_resyncs_existing_refs():
     assert [context.ref for context in pending.start()] == [ref]
     pending.close()
     assert [context.ref for context in pending.start()] == [ref]
+
+
+def test_pending_search_watch_skips_malformed_record_and_keeps_valid_records():
+    bad_ref = "sha224-" + "a" * 56
+    good_ref = "sha224-" + "b" * 56
+    file_ref = "sha224-" + "f" * 56
+    good_record = {
+        "camliType": "permanode",
+        "permanode": {"attr": {"camliContent": [file_ref]}},
+    }
+    file = {
+        "camliType": "file",
+        "file": {"wholeRef": "sha224-" + "1" * 56, "mimeType": "text/plain"},
+    }
+    client = SearchClient(
+        [{"blobs": [{"blob": bad_ref}, {"blob": good_ref}]}],
+        records={
+            bad_ref: [{"camliType": "permanode", "permanode": {"attr": {}}}],
+            good_ref: [good_record],
+            file_ref: [file],
+        },
+    )
+    client.watch = lambda tag, query: FakeWatch([{"tag": "pending"}])
+
+    pending = PendingSearchWatch(client, "policy@1")
+
+    assert [context.ref for context in pending.start()] == [good_ref]
+    client.records[bad_ref] = [good_record]
+
+    assert [context.ref for context in pending.receive(timeout=1)] == [bad_ref]

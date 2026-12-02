@@ -97,9 +97,23 @@ uv run --all-extras ruff check .
 uv run --all-extras pytest
 ```
 
-The optional archive plugin uses Playwright's pinned Chromium. The default
-container image does not include the archive plugin or Chromium. Run the
-opt-in image test with
+The core container image runs the Perkeep observation and no-op tool loop as
+the non-root `trove` user. It does not include optional tool dependencies such
+as Pillow, Chromium, OCR or ffmpeg. Configure it with:
+
+```bash
+docker build --tag trove-core .
+docker run --detach \
+  --env TROVE_PERKEEP_ORIGIN=https://perkeep.example.ts.net \
+  --env TROVE_PERKEEP_USERNAME=owner \
+  --env TROVE_PERKEEP_PASSWORD \
+  --volume trove-core-config:/var/lib/trove \
+  trove-core
+```
+
+Use a secret-backed environment or orchestrator secret for the owner password;
+do not copy it into an image or source file. The optional archive plugin and
+Chromium are not included. Run the opt-in image test with
 `TROVE_TEST_CONTAINER=1 uv run --all-extras pytest packages/trove-core/tests/test_container.py`.
 
 `trove-perkeep` is the Perkeep protocol client. Its contract tests start the

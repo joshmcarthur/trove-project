@@ -13,6 +13,7 @@ from .perkeep_client import (
 )
 from .perkeep_error import PerkeepError
 from .record_context import FingerprintInputs, RecordContext, RecordShapeError
+from .runtime import core_policy, process_records
 from .search_watch import SearchWatch
 from .terminal import recover_seen, settle
 from .tool_run import ToolRun, run_tools
@@ -41,4 +42,6 @@ __all__ = [
     "ToolChoice",
     "ToolInput",
     "ToolRun",
+    "core_policy",
+    "process_records",
 ]
