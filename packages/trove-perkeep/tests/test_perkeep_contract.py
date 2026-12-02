@@ -456,7 +456,7 @@ def test_old_record_updated_later_is_delivered_and_seen_is_not_invalidated(clien
     client.set_attribute(old, "title", "Old, edited")
 
     # Seen does not invalidate on later input claims. A new policy identity
-    # (or a force, deferred to #277) is the only way to reprocess.
+    # An explicit force rerun is the only way to reprocess.
     assert _pending(client, policy) == []
     assert RecordContext.load(client, old).fingerprint() != before
 

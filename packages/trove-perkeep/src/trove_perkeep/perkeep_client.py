@@ -218,6 +218,10 @@ class PerkeepClient:
         """Publish a signed claim that adds one value to ``attribute``."""
         return self._claim(permanode, "add-attribute", attribute, value)
 
+    def delete_attribute(self, permanode: str, attribute: str, value: str) -> str:
+        """Publish a signed claim that removes one value from ``attribute``."""
+        return self._claim(permanode, "del-attribute", attribute, value)
+
     def describe(self, ref: str) -> dict[str, Any]:
         """Return Perkeep's description of a ref, such as permanode attrs."""
         path = self._search_root + "camli/search/describe"

@@ -54,6 +54,12 @@ class Client:
         self.attrs.setdefault(attribute, []).append(value)
         return "claim"
 
+    def delete_attribute(self, permanode, attribute, value):
+        self.calls.append(("delete_attribute", attribute, value))
+        values = self.attrs.setdefault(attribute, [])
+        self.attrs[attribute] = [existing for existing in values if existing != value]
+        return "claim"
+
     def claims(self):
         return [call[1:] for call in self.calls if call[0] == "add_attribute"]
 
@@ -205,6 +211,73 @@ def test_settled_record_writes_nothing_more():
 
     assert recover_seen(client, record, "p@1") is True
     assert client.calls == []
+
+
+def test_force_bypasses_recovery_and_writes_a_fresh_decision_and_seen_claim():
+    client = Client()
+    _, _, _, _ = _flow(client, COUNT)
+    record = RecordContext.load(client, REF)
+    client.calls.clear()
+
+    assert recover_seen(client, record, "p@1", force=True) is False
+    assert client.calls == []
+
+    decision = _decide(COUNT).decide(record)
+    runs = run_tools(client, record, decision)
+    assert settle(client, record, decision, runs, force=True) == "success"
+    assert [claim[0] for claim in client.claims()] == [
+        "trove-decision",
+        "trove-seen",
+    ]
+    assert len(_decisions(client)) == 2
+    assert client.attrs["trove-seen"] == ["p@1"]
+
+
+def test_forced_no_op_writes_terminal_decision_and_seen_again():
+    client = Client()
+    record = RecordContext.load(client, REF)
+    decision = _decide().decide(record)
+
+    assert settle(client, record, decision, (), force=True) == "no-op"
+    assert client.claims() == [
+        ("trove-decision", client.attrs["trove-decision"][0]),
+        ("trove-seen", "p@1"),
+    ]
+
+
+def test_forced_deferred_run_removes_stale_terminal_and_seen_state():
+    client = Client()
+    _flow(client, COUNT)
+    record = RecordContext.load(client, REF)
+    decision = _decide(COUNT).decide(record)
+    fp = record.fingerprint()
+    deferred = ToolRun(
+        decision.tools[0].tool,
+        decision.tools[0].options,
+        "deferred",
+        fp,
+        error="over capacity",
+    )
+    client.calls.clear()
+
+    assert settle(client, record, decision, (deferred,), force=True) is None
+    assert not client.attrs["trove-seen"]
+    assert not client.attrs["trove-decision"]
+    assert recover_seen(client, RecordContext.load(client, REF), "p@1") is False
+
+
+@pytest.mark.parametrize("function", ["recover", "settle"])
+def test_force_must_be_boolean(function):
+    client = Client()
+    record = RecordContext.load(client, REF)
+    decision = _decide().decide(record)
+
+    with pytest.raises(ValueError, match="force must be a boolean"):
+        if function == "recover":
+            recover_seen(client, record, "p@1", force=1)
+        else:
+            settle(client, record, decision, (), force=1)
+    assert client.claims() == []
 
 
 def test_foreign_and_unparsable_decisions_do_not_match():

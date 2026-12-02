@@ -117,8 +117,11 @@ edited while its tools ran is not reprocessed under the same version. A new
 policy version has a new identity, so the record re-enters the pending search
 and the earlier decisions stay. Two workers can write equal claims. The decision
 carries the fingerprint and policy that explain each copy, and the resolved
-record does not change. Force and skip rules are not written yet. It does not
-use Trove models, and no runtime package uses it yet.
+record does not change. Normal recovery skips already-complete work; an explicit
+`force=True` rerun bypasses recovery and appends a fresh decision and seen
+claim. If a forced rerun defers, stale matching decision and seen claims are
+removed so the record remains pending. It does not use Trove models, and no
+runtime package uses it yet.
 
 ## Derivation
 

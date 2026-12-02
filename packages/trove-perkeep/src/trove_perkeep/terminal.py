@@ -13,7 +13,11 @@ MAX_DECISION_BYTES = 32 * 1024
 
 
 def recover_seen(
-    client: PerkeepClient, record: RecordContext, policy_identity: str
+    client: PerkeepClient,
+    record: RecordContext,
+    policy_identity: str,
+    *,
+    force: bool = False,
 ) -> bool:
     """Finish a record whose terminal decision is already published.
 
@@ -23,7 +27,14 @@ def recover_seen(
     a policy or tool, so a caller should call it first, before ``decide``:
     ``RecordContext.load``, ``recover_seen``, stop if ``True``, then ``decide``,
     ``run_tools`` and ``settle``. ``record`` must be freshly loaded.
+
+    ``force=True`` bypasses recovery and lets the caller rerun the policy and
+    publish a fresh traceable decision.
     """
+    if not isinstance(force, bool):
+        raise ValueError("force must be a boolean")
+    if force:
+        return False
     if not _has_decision(record, policy_identity, record.fingerprint()):
         return False
     _mark_seen(client, record, policy_identity)
@@ -38,6 +49,7 @@ def settle(
     *,
     model: str | None = None,
     cost: float | None = None,
+    force: bool = False,
 ) -> str | None:
     """Publish the terminal ``trove-decision``, then ``trove-seen``.
 
@@ -63,21 +75,30 @@ def settle(
     ``trove-seen`` is scoped to the policy identity, not the input. A capture
     edited while its tools ran is not reprocessed under the same policy version;
     a new version or an explicit force (#277) does that.
+    A forced rerun removes stale terminal and seen state before a deferred tool
+    result, so the record remains recoverable rather than permanently excluded.
 
     ``ValueError`` means the runs do not belong to this record and decision.
     Reload the record and decide again. ``PerkeepError`` propagates; the caller
     retries with a freshly loaded record.
     """
+    if not isinstance(force, bool):
+        raise ValueError("force must be a boolean")
     fingerprint = record.fingerprint()
     _check(decision, runs, fingerprint)
+    identity = decision.identity
+    if force and identity in record.attributes.get("trove-seen", ()):
+        client.delete_attribute(record.ref, "trove-seen", identity)
     if any(run.status == "deferred" for run in runs):
+        if force:
+            for value in _matching_decisions(record, identity, fingerprint):
+                client.delete_attribute(record.ref, "trove-decision", value)
         return None
     outcome = _outcome(decision, runs)
-    identity = decision.identity
-    if not _has_decision(record, identity, fingerprint):
+    if force or not _has_decision(record, identity, fingerprint):
         value = _encode(record, decision, runs, outcome, fingerprint, model, cost)
         client.add_attribute(record.ref, "trove-decision", value)
-    _mark_seen(client, record, identity)
+    _mark_seen(client, record, identity, force=force)
     return outcome
 
 
@@ -98,6 +119,13 @@ def _outcome(decision: Decision, runs: tuple[ToolRun, ...]) -> str:
 
 
 def _has_decision(record: RecordContext, identity: str, fingerprint: str) -> bool:
+    return bool(_matching_decisions(record, identity, fingerprint))
+
+
+def _matching_decisions(
+    record: RecordContext, identity: str, fingerprint: str
+) -> tuple[str, ...]:
+    matching = []
     for value in record.attributes.get("trove-decision", ()):
         try:
             parsed = json.loads(value)
@@ -108,8 +136,8 @@ def _has_decision(record: RecordContext, identity: str, fingerprint: str) -> boo
             and _identity(parsed.get("policy"), parsed.get("policyVersion")) == identity
             and parsed.get("fingerprint") == fingerprint
         ):
-            return True
-    return False
+            matching.append(value)
+    return tuple(matching)
 
 
 def _identity(policy: object, version: object) -> str | None:
@@ -118,8 +146,14 @@ def _identity(policy: object, version: object) -> str | None:
     return None
 
 
-def _mark_seen(client: PerkeepClient, record: RecordContext, identity: str) -> None:
-    if identity not in record.attributes.get("trove-seen", ()):
+def _mark_seen(
+    client: PerkeepClient,
+    record: RecordContext,
+    identity: str,
+    *,
+    force: bool = False,
+) -> None:
+    if force or identity not in record.attributes.get("trove-seen", ()):
         client.add_attribute(record.ref, "trove-seen", identity)
 
 
