@@ -67,6 +67,8 @@ class SearchWatch:
                 raise PerkeepError(
                     "watch", "connection closed", path=self._path
                 ) from error
+            except TimeoutError:
+                raise
             except (OSError, WebSocketException) as error:
                 raise PerkeepError("watch", str(error), path=self._path) from error
             try:

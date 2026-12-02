@@ -219,6 +219,22 @@ def test_search_watch_skips_status_frames_and_other_tags():
     assert "status" not in message
 
 
+def test_search_watch_quiet_receive_raises_timeout_error():
+    # TimeoutError is an OSError. It must not become a PerkeepError, which
+    # PendingSearchWatch treats as a lost connection and redelivers everything.
+    class QuietConnection:
+        def recv(self, timeout=None):
+            raise TimeoutError
+
+    watch = SearchWatch.__new__(SearchWatch)
+    watch._connection = QuietConnection()
+    watch._tag = "pending"
+    watch._path = "/my-search/camli/search/ws"
+
+    with pytest.raises(TimeoutError):
+        watch.receive(timeout=1)
+
+
 def test_upload_requires_confirmation_of_the_ref(perkeep):
     perkeep.routes["/bs/camli/upload"] = (200, {"received": []})
 
