@@ -151,6 +151,32 @@ class PerkeepClient:
 
         return CaptureRefs(permanode_ref, file_ref, content_ref)
 
+    def capture_text(
+        self,
+        text: str,
+        *,
+        file_name: str = "shared-text.txt",
+        title: str | None = None,
+        notes: str | None = None,
+        url: str | None = None,
+    ) -> CaptureRefs:
+        """Capture UTF-8 text as a separate intentional-capture permanode."""
+        attrs = {
+            name: value
+            for name, value in (
+                ("title", title),
+                ("notes", notes),
+                ("url", url),
+            )
+            if value is not None
+        }
+        return self.capture(
+            text.encode(),
+            mime_type="text/plain",
+            file_name=file_name,
+            attrs=attrs,
+        )
+
     def fetch_blob(self, ref: str) -> bytes:
         return self._request(
             "fetch blob", self._blob_root + "camli/" + _require_ref(ref)
