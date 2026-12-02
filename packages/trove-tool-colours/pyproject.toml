@@ -18,3 +18,6 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "trove_tool_colours"
+
+[project.entry-points."trove.tools"]
+extract_colours = "trove_tool_colours:EXTRACT_COLOURS"

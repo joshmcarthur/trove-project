@@ -139,8 +139,40 @@ peaked near 560 MB resident in measurement, and a 64 megapixel PNG near 260 MB.
 The output also depends on the locked Pillow, libjpeg and libheif versions, so
 install a derived image from `uv.lock`. Importing the package registers the
 HEIF opener in Pillow's process-wide registry. A derived image can install the
-package, but no loader runs it yet, and the terminal decision and `trove-seen`
-claims for a run are still #276.
+package, and the runtime discovers it through the `trove.tools` entry-point
+group. It does not select or run the tool automatically; the terminal decision
+and `trove-seen` claims for a run are still #276.
+
+## Derived tool images
+
+The core image contains `trove-perkeep` and `trove-perkeep-runtime`. It does not
+install tool dependencies. A derived image starts from the exact core image
+and adds one or more Python packages:
+
+```dockerfile
+ARG TROVE_CORE_IMAGE=trove-core:local
+FROM ${TROVE_CORE_IMAGE}
+
+USER root
+COPY packages/trove-tool-colours /tmp/trove-tool-colours
+RUN uv pip install --python /app/.venv/bin/python /tmp/trove-tool-colours \
+    && rm -rf /tmp/trove-tool-colours
+
+USER trove
+WORKDIR /var/lib/trove
+```
+
+A tool package declares its `Tool` object under the `trove.tools` Python
+package-entry-point group. The entry-point name must match the `Tool.name`.
+The runtime loads and validates this catalog without selecting or running tools
+automatically. Policies may use the discovered catalog later.
+
+Pin the core image by digest and install derived dependencies from a locked
+environment. Derived files and native dependencies must remain in the image;
+do not copy core package source or signing configuration into the derived
+image. The derived process uses the same non-root UID/GID and `/var/lib/trove`
+work directory as core.
+
 `redispatch_policy` is the explicit recovery runner for an offline or restarted
 Trove process. It uses the authoritative pending search normally and an
 all-considered-capture search for `force=True`. Optional title text filters

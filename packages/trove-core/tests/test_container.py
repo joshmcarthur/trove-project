@@ -99,3 +99,58 @@ def test_image_starts_perkeep_runtime_without_optional_tools():
             _docker("volume", "rm", volume)
         if image_created:
             _docker("image", "rm", image)
+
+
+def test_derived_image_discovers_the_colours_tool():
+    root = Path(__file__).resolve().parents[3]
+    suffix = uuid4().hex
+    core_image = f"trove-core-test:{suffix}"
+    derived_image = f"trove-colours-test:{suffix}"
+    container = f"trove-colours-test-{suffix}"
+    core_created = derived_created = container_created = False
+    try:
+        _docker("build", "--tag", core_image, str(root))
+        core_created = True
+        _docker(
+            "build",
+            "--build-arg",
+            f"TROVE_CORE_IMAGE={core_image}",
+            "--file",
+            str(root / "deploy/tool-images/Dockerfile.colours"),
+            "--tag",
+            derived_image,
+            str(root),
+        )
+        derived_created = True
+        _docker(
+            "run",
+            "-d",
+            "--name",
+            container,
+            "-e",
+            "TROVE_PERKEEP_ORIGIN=http://127.0.0.1:1",
+            "-e",
+            "TROVE_PERKEEP_PASSWORD=test-only",
+            "-e",
+            "TROVE_PERKEEP_TIMEOUT=1",
+            derived_image,
+        )
+        container_created = True
+        _wait_container(container)
+        _docker(
+            "exec",
+            container,
+            "python",
+            "-c",
+            "import PIL, pillow_heif, pwd; "
+            "from trove_perkeep import discover_tools; "
+            "assert pwd.getpwuid(__import__('os').getuid()).pw_name == 'trove'; "
+            "assert [tool.name for tool in discover_tools()] == ['extract_colours']",
+        )
+    finally:
+        if container_created:
+            _docker("rm", "-f", container)
+        if derived_created:
+            _docker("image", "rm", derived_image)
+        if core_created:
+            _docker("image", "rm", core_image)

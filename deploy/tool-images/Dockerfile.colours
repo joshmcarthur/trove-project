@@ -1,0 +1,10 @@
+ARG TROVE_CORE_IMAGE=trove-core:local
+FROM ${TROVE_CORE_IMAGE}
+
+USER root
+COPY packages/trove-tool-colours /tmp/trove-tool-colours
+RUN uv pip install --python /app/.venv/bin/python /tmp/trove-tool-colours \
+    && rm -rf /tmp/trove-tool-colours
+
+USER trove
+WORKDIR /var/lib/trove

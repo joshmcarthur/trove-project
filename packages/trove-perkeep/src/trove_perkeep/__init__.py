@@ -1,4 +1,12 @@
-from .decision import Decision, DecisionError, Policy, Tool, ToolChoice, ToolInput
+from .decision import (
+    Decision,
+    DecisionError,
+    Policy,
+    Tool,
+    ToolChoice,
+    ToolInput,
+    discover_tools,
+)
 from .pending_search import (
     PendingSearchWatch,
     RedispatchSummary,
@@ -32,6 +40,7 @@ __all__ = [
     "Policy",
     "RedispatchSummary",
     "considered_refs",
+    "discover_tools",
     "pending_query",
     "pending_refs",
     "pending_watch",
