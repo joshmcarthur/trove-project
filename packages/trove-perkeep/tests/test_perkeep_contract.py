@@ -9,7 +9,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -132,6 +134,50 @@ def _attr_query(attribute: str, value: str, **extra) -> dict:
 
 def _refs(pages) -> list[str]:
     return [blob["blob"] for page in pages for blob in page.get("blobs") or []]
+
+
+def _wait_for_refs(client: PerkeepClient, query: dict, expected: set[str]) -> set[str]:
+    deadline = time.monotonic() + 15
+    while True:
+        found = set(_refs(client.search_pages(query)))
+        if found == expected:
+            return found
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"search did not converge; found={found!r}")
+        time.sleep(0.1)
+
+
+def _signed_claim(
+    client: PerkeepClient,
+    permanode: str,
+    claim_type: str,
+    attribute: str,
+    value: str,
+    claim_date: datetime,
+) -> str:
+    claim = {
+        "camliVersion": 1,
+        "camliType": "claim",
+        "camliSigner": client._signer,
+        "claimDate": claim_date.astimezone(UTC)
+        .isoformat(timespec="microseconds")
+        .replace("+00:00", "Z"),
+        "permaNode": permanode,
+        "claimType": claim_type,
+        "attribute": attribute,
+        "value": value,
+    }
+    return client.upload_blob(client._sign(claim))
+
+
+def _mark_pending_outside(
+    client: PerkeepClient,
+    identity: str,
+    included: set[str],
+) -> None:
+    for ref in _refs(client.search_pages(pending_query(identity))):
+        if ref not in included:
+            client.add_attribute(ref, "trove-seen", identity)
 
 
 def test_upload_and_read_round_trip(client):
@@ -361,3 +407,212 @@ def test_record_context_rejects_ambiguous_camli_content(client):
 
     with pytest.raises(RecordShapeError, match="ambiguous camliContent"):
         RecordContext.load(client, permanode)
+
+
+def test_new_capture_and_old_record_update_are_both_observable(client):
+    batch = secrets.token_hex(8)
+    captured = client.capture_text(
+        f"new {batch}",
+        title="New capture",
+        notes="new record",
+    )
+    old = client.capture_text(
+        f"old {batch}",
+        title="Before update",
+        notes="old record",
+    )
+    client.set_attribute(old.permanode_ref, "trove-contract-batch", batch)
+    client.set_attribute(old.permanode_ref, "title", "After update")
+
+    for permanode in (captured.permanode_ref, old.permanode_ref):
+        client.set_attribute(permanode, "trove-contract-batch", batch)
+        client.set_attribute(permanode, "trove-consider", "true")
+
+    query = _attr_query("trove-contract-batch", batch)
+    found = _wait_for_refs(client, query, {captured.permanode_ref, old.permanode_ref})
+    assert found == {captured.permanode_ref, old.permanode_ref}
+    assert RecordContext.load(client, old.permanode_ref).attributes["title"] == (
+        "After update",
+    )
+
+
+def test_late_and_backdated_claims_resolve_by_recency_not_search_arrival(client):
+    batch = secrets.token_hex(8)
+    captured = client.capture_text(
+        f"late claim {batch}",
+        title="Original title",
+    )
+    permanode = captured.permanode_ref
+    client.set_attribute(permanode, "trove-contract-batch", batch)
+    client.set_attribute(permanode, "trove-consider", "true")
+
+    later = datetime.now(UTC)
+    backdated = later - timedelta(days=30)
+    _signed_claim(
+        client,
+        permanode,
+        "set-attribute",
+        "title",
+        "Late but newer",
+        later,
+    )
+    _signed_claim(
+        client,
+        permanode,
+        "set-attribute",
+        "title",
+        "Backdated older",
+        backdated,
+    )
+
+    query = _attr_query("trove-contract-batch", batch)
+    _wait_for_refs(client, query, {permanode})
+    assert RecordContext.load(client, permanode).attributes["title"] == (
+        "Late but newer",
+    )
+
+
+def test_duplicate_watch_and_full_search_delivery_are_bounded(client):
+    batch = secrets.token_hex(8)
+    first = client.create_permanode()
+    client.set_attribute(first, "trove-contract-batch", batch)
+    client.set_attribute(first, "trove-consider", "true")
+    query = _attr_query("trove-contract-batch", batch, limit=-1)
+
+    with (
+        client.watch("duplicate-contract-a", query) as watch_a,
+        client.watch("duplicate-contract-b", query) as watch_b,
+    ):
+        initial_a = watch_a.receive(timeout=15)
+        initial_b = watch_b.receive(timeout=15)
+        assert set(_refs([initial_a["result"]])) == {first}
+        assert set(_refs([initial_b["result"]])) == {first}
+
+        for _ in range(3):
+            recovered = set(_refs(client.search_pages(query)))
+            assert recovered == {first}
+
+
+def test_watch_disconnect_reconnect_resyncs_full_search(sidecar, client):
+    batch = secrets.token_hex(8)
+    permanode = client.capture_text(
+        f"before disconnect {batch}",
+        title="Reconnect",
+    ).permanode_ref
+    client.set_attribute(permanode, "trove-contract-batch", batch)
+    client.set_attribute(permanode, "trove-consider", "true")
+    query = _attr_query("trove-contract-batch", batch, limit=-1)
+
+    watch = client.watch("disconnect-contract", query)
+    watch.receive(timeout=15)
+    password = sidecar.password
+    sidecar.down()
+    sidecar.up()
+    restarted = PerkeepClient(sidecar.origin, "owner", password, timeout=10)
+
+    try:
+        watch.receive(timeout=2)
+    except (PerkeepError, TimeoutError):
+        pass
+    finally:
+        watch.close()
+
+    with restarted.watch("reconnect-contract", query) as reconnected:
+        reconnected.receive(timeout=15)
+        assert set(_refs(restarted.search_pages(query))) == {permanode}
+
+
+def test_two_workers_share_full_search_authority_and_marker(client):
+    batch = secrets.token_hex(8)
+    created = []
+    for index in range(3):
+        captured = client.capture_text(
+            f"two workers {batch} {index}",
+            title=f"Worker record {index}",
+        )
+        client.set_attribute(captured.permanode_ref, "trove-contract-batch", batch)
+        client.set_attribute(captured.permanode_ref, "trove-consider", "true")
+        created.append(captured.permanode_ref)
+
+    identity = f"contract-{batch}@worker"
+    query = pending_query(identity)
+    batch_query = _attr_query("trove-contract-batch", batch)
+    _mark_pending_outside(client, identity, set(created))
+
+    def worker():
+        contexts = list(redispatch_pending(client, identity))
+        for context in contexts:
+            if context.ref in created:
+                client.add_attribute(context.ref, "trove-seen", identity)
+        return [context.ref for context in contexts if context.ref in created]
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        deliveries = list(executor.map(lambda _: worker(), range(2)))
+
+    delivered = [ref for delivery in deliveries for ref in delivery]
+    assert set(delivered) <= set(created)
+    assert set(_refs(client.search_pages(batch_query))) == set(created)
+    assert set(_refs(client.search_pages(query))) == set()
+
+
+def test_offline_capture_is_redispatched_after_restart(sidecar, client):
+    batch = secrets.token_hex(8)
+    identity = f"contract-{batch}@offline"
+
+    captured = client.capture_text(
+        f"offline {batch}",
+        title="Offline capture",
+    )
+    client.set_attribute(captured.permanode_ref, "trove-contract-batch", batch)
+    client.set_attribute(captured.permanode_ref, "trove-consider", "true")
+
+    password = sidecar.password
+    sidecar.down()
+    with pytest.raises((PerkeepError, OSError, urllib.error.URLError)):
+        offline_client = PerkeepClient(sidecar.origin, "owner", password, timeout=2)
+        list(redispatch_pending(offline_client, identity))
+    sidecar.up()
+    restarted = PerkeepClient(sidecar.origin, "owner", password, timeout=10)
+    _mark_pending_outside(restarted, identity, {captured.permanode_ref})
+
+    contexts = list(redispatch_pending(restarted, identity))
+    assert [context.ref for context in contexts].count(captured.permanode_ref) == 1
+    restarted.add_attribute(captured.permanode_ref, "trove-seen", identity)
+    assert _refs(restarted.search_pages(pending_query(identity, limit=1))) == []
+
+
+def test_policy_version_and_force_transitions(client):
+    batch = secrets.token_hex(8)
+    captured = client.capture_text(
+        f"force {batch}",
+        title="Force transition",
+    )
+    permanode = captured.permanode_ref
+    client.set_attribute(permanode, "trove-contract-batch", batch)
+    client.set_attribute(permanode, "trove-consider", "true")
+
+    policy_v1 = f"contract-{batch}@1"
+    policy_v2 = f"contract-{batch}@2"
+    _mark_pending_outside(client, policy_v1, {permanode})
+    assert [context.ref for context in redispatch_pending(client, policy_v1)] == [
+        permanode
+    ]
+    client.add_attribute(permanode, "trove-seen", policy_v1)
+    assert list(redispatch_pending(client, policy_v1)) == []
+
+    _mark_pending_outside(client, policy_v2, {permanode})
+    assert [context.ref for context in redispatch_pending(client, policy_v2)] == [
+        permanode
+    ]
+    client.add_attribute(permanode, "trove-seen", policy_v2)
+
+    client.set_attribute(permanode, "trove-consider", "false")
+    assert list(redispatch_pending(client, policy_v1)) == []
+    assert list(redispatch_pending(client, policy_v2)) == []
+
+    client.set_attribute(permanode, "trove-consider", "true")
+    forced = f"contract-{batch}@force"
+    _mark_pending_outside(client, forced, {permanode})
+    assert [context.ref for context in redispatch_pending(client, forced)] == [
+        permanode
+    ]
