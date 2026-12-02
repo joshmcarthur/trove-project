@@ -2,7 +2,7 @@ import plistlib
 from pathlib import Path
 
 IOS = Path(__file__).resolve().parents[3] / "ios"
-CLIENT = (IOS / "Shared" / "IngestClient.swift").read_text()
+CLIENT = (IOS / "Shared" / "PerkeepClient.swift").read_text()
 SETTINGS = (IOS / "Trove" / "SettingsView.swift").read_text()
 SHARE_VIEW = (IOS / "Share" / "ShareRootView.swift").read_text()
 
@@ -33,17 +33,17 @@ def test_app_and_extension_share_an_app_group():
 
 
 def test_client_posts_multipart_file_to_ingest_with_bearer_token():
-    assert "/ingest/" in CLIENT
-    assert 'httpMethod = "POST"' in CLIENT
-    assert "Bearer" in CLIENT
-    assert 'name="file"' in CLIENT
-    assert "fromFile: prepared.bodyURL" in CLIENT
-    assert "write:capture" in SETTINGS
-    assert "IngestClient(config:" in SHARE_VIEW
+    assert "?camli.mode=config" in CLIENT
+    assert "camli/upload" in CLIENT
+    assert "trove-consider" in CLIENT
+    assert "/ingest/" not in CLIENT
+    assert "Bearer " not in CLIENT
+    assert "capture_url" not in CLIENT
+    assert "PerkeepClient(config:" in SHARE_VIEW
 
 
 def test_host_app_configures_url_and_token_without_oauth():
-    assert "IngestSettings.save" in SETTINGS
+    assert "PerkeepSettings.save" in SETTINGS
     assert "ASWebAuthenticationSession" not in SETTINGS
     assert "ASWebAuthenticationSession" not in CLIENT
     assert "oauth" not in SETTINGS.lower()

@@ -126,8 +126,12 @@ is stored. `trove token list` and `trove token revoke` manage tokens.
 | `/api/blobs/<sha>` | Blob reads require `read:all`. |
 | `/api/subscribe` | Server-sent activity events require `read:all`. |
 
-The iOS Shortcut and share extension submit captures with a bearer token.
-Use a private network or firewall when exposing the server beyond loopback.
+The iOS Shortcut and share extension capture directly into Perkeep. They use
+the Perkeep owner password in the shared Keychain and never use a Trove bearer
+token or `/ingest/`. URL shares retain URL metadata. URL bytes are fetched in
+the iOS app only when text or image content is supported; the URL metadata-only
+case remains available to other Perkeep clients. Use Tailscale HTTPS and a
+private network or firewall for the owner-only Perkeep service.
 Trove does not provide an OAuth server or passkey sign-in.
 
 ## Operations and dependencies

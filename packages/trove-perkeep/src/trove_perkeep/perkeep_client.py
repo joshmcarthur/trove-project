@@ -8,21 +8,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import unquote, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
-
-from trove_fetch import fetch_public_http
 
 from .perkeep_error import PerkeepError, response_detail
 from .search_watch import SearchWatch
 
 _BLOB_REF = re.compile(r"^[a-z0-9]+-[0-9a-f]+$")
-MAX_URL_CAPTURE_BYTES = 512 * 1024 * 1024
-URL_CAPTURE_UA = "Trove/0.1 (direct capture)"
 
 
 class UrlCaptureError(ValueError):
-    """A URL fetch succeeded but the outcome cannot be captured directly."""
+    """A URL capture cannot be completed directly."""
 
 
 def is_blob_ref(value: object) -> bool:
@@ -35,19 +31,13 @@ def _require_ref(ref: str) -> str:
     return ref
 
 
-def _url_file_name(url: str) -> str | None:
-    path = unquote(urlsplit(url).path)
-    name = path.rstrip("/").rsplit("/", 1)[-1] if path else ""
-    return name or None
-
-
 @dataclass(frozen=True)
 class CaptureRefs:
     """Stable refs produced by one deliberate capture."""
 
     permanode_ref: str
-    file_ref: str
-    content_ref: str
+    file_ref: str | None
+    content_ref: str | None
 
 
 class PerkeepClient:
@@ -177,53 +167,56 @@ class PerkeepClient:
         *,
         title: str | None = None,
         notes: str | None = None,
+        data: bytes | None = None,
+        mime_type: str | None = None,
+        file_name: str | None = None,
     ) -> CaptureRefs:
-        """Fetch a public URL and capture text or image bytes directly.
+        """Capture URL metadata, with optional caller-supplied bytes.
 
-        Fetching is owned by ``trove_fetch.fetch_public_http``. This method
-        preserves the original URL in a permanode claim and creates the
-        permanode only after a successful, supported text or image fetch.
+        This method performs no public HTTP fetching. The caller owns any fetch
+        policy and may supply bytes plus MIME and file metadata.
         """
         original_url = url.strip()
         if not original_url:
             raise UrlCaptureError("URL is empty")
-
-        data, content_type, final_url, charset = fetch_public_http(
-            original_url,
-            max_bytes=MAX_URL_CAPTURE_BYTES,
-            user_agent=URL_CAPTURE_UA,
-        )
-        if not data:
-            raise UrlCaptureError("fetched URL was empty")
-        if len(data) > MAX_URL_CAPTURE_BYTES:
-            raise UrlCaptureError("fetched URL exceeded the capture size limit")
-
-        mime_type = content_type.split(";", 1)[0].strip().lower()
-        file_name = _url_file_name(final_url)
-        if mime_type.startswith("text/"):
-            try:
-                text = data.decode(charset)
-            except (LookupError, UnicodeDecodeError) as error:
-                raise UrlCaptureError("fetched text could not be decoded") from error
-            return self.capture_text(
-                text,
-                file_name=file_name or "shared-text.txt",
-                title=title,
-                notes=notes,
-                url=original_url,
+        if data is not None:
+            if not data:
+                raise UrlCaptureError("supplied URL bytes were empty")
+            normalized_mime = (
+                mime_type.split(";", 1)[0].strip().lower()
+                if mime_type is not None
+                else None
             )
-        if mime_type.startswith("image/"):
+            if normalized_mime is not None and normalized_mime.startswith("text/"):
+                try:
+                    text = data.decode("utf-8")
+                except UnicodeDecodeError as error:
+                    raise UrlCaptureError(
+                        "supplied text bytes could not be decoded"
+                    ) from error
+                return self.capture_text(
+                    text,
+                    file_name=file_name or "shared-text.txt",
+                    title=title,
+                    notes=notes,
+                    url=original_url,
+                )
             return self.capture_file(
                 data,
-                mime_type=mime_type,
+                mime_type=normalized_mime,
                 file_name=file_name,
                 title=title,
                 notes=notes,
                 url=original_url,
             )
-        raise UrlCaptureError(
-            f"fetched URL outcome is unsupported: {mime_type or 'unknown type'}"
-        )
+        permanode_ref = self.create_permanode()
+        self.set_attribute(permanode_ref, "trove-consider", "true")
+        self.set_attribute(permanode_ref, "url", original_url)
+        if title is not None:
+            self.set_attribute(permanode_ref, "title", title)
+        if notes is not None:
+            self.set_attribute(permanode_ref, "notes", notes)
+        return CaptureRefs(permanode_ref, None, None)
 
     def fetch_blob(self, ref: str) -> bytes:
         return self._request(

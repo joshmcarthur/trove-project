@@ -11,7 +11,8 @@ never happen.
   integration needs them (ingest, the wall, and later MCP and Telegram).
 - MCP, embeddings, type proposals, Telegram, purge, device registration, or
   data-defined types. Those are on the roadmap, not version 1. The iOS app
-  already provides a share extension that uses a capture token.
+  uses direct Perkeep capture and keeps the Perkeep owner password only in
+  the shared Keychain.
 - An event journal, revisions, folds, or Go modules. That was the previous
   system.
 

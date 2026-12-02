@@ -30,7 +30,7 @@ final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
     }
 
-    private func loadSharedItem(client: IngestClient) async throws -> SharedItem {
+    private func loadSharedItem(client: PerkeepClient) async throws -> SharedCaptureItem {
         guard
             let item = extensionContext?.inputItems.first as? NSExtensionItem,
             let provider = item.attachments?.first
@@ -49,13 +49,10 @@ final class ShareViewController: UIViewController {
         }
 
         if let typeIdentifier = preferredFileType(provider) {
-            return .file(
-                try await prepareFileRepresentation(
-                    from: provider,
-                    typeIdentifier: typeIdentifier,
-                    client: client
-                )
-            )
+            return .file(try await prepareCaptureFile(
+                from: provider,
+                typeIdentifier: typeIdentifier
+            ))
         }
 
         if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
@@ -69,27 +66,21 @@ final class ShareViewController: UIViewController {
             if let url = webURL(from: text) {
                 return .url(url)
             }
-            return .file(try prepareText(text, client: client))
+            return .text(text, url: nil)
         }
 
         if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
-            return .file(
-                try await prepareFileRepresentation(
-                    from: provider,
-                    typeIdentifier: UTType.data.identifier,
-                    client: client
-                )
-            )
+            return .file(try await prepareCaptureFile(
+                from: provider,
+                typeIdentifier: UTType.data.identifier
+            ))
         }
 
         if let typeIdentifier = provider.registeredTypeIdentifiers.first {
-            return .file(
-                try await prepareFileRepresentation(
-                    from: provider,
-                    typeIdentifier: typeIdentifier,
-                    client: client
-                )
-            )
+            return .file(try await prepareCaptureFile(
+                from: provider,
+                typeIdentifier: typeIdentifier
+            ))
         }
         throw ShareLoadError.missingAttachment
     }
@@ -109,11 +100,10 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func prepareFileRepresentation(
+    private func prepareCaptureFile(
         from provider: NSItemProvider,
-        typeIdentifier: String,
-        client: IngestClient
-    ) async throws -> PreparedFileUpload {
+        typeIdentifier: String
+    ) async throws -> CaptureFile {
         try await withCheckedThrowingContinuation { continuation in
             provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
                 if let error {
@@ -132,34 +122,21 @@ final class ShareViewController: UIViewController {
                         .preferredMIMEType
                         ?? UTType(typeIdentifier)?.preferredMIMEType
                         ?? "application/octet-stream"
-                    let prepared = try client.prepareFileUpload(
-                        fileURL: url,
+                    let data = try Data(contentsOf: url)
+                    guard !data.isEmpty else {
+                        continuation.resume(throwing: PerkeepError.emptyFile)
+                        return
+                    }
+                    continuation.resume(returning: CaptureFile(
+                        data: data,
                         filename: filename,
-                        contentType: contentType
-                    )
-                    continuation.resume(returning: prepared)
+                        contentType: contentType,
+                        url: nil
+                    ))
                 } catch {
                     continuation.resume(throwing: error)
                 }
             }
-        }
-    }
-
-    private func prepareText(_ text: String, client: IngestClient) throws -> PreparedFileUpload {
-        let textURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("trove-share-\(UUID().uuidString).txt")
-        do {
-            try Data(text.utf8).write(to: textURL, options: .atomic)
-            let upload = try client.prepareFileUpload(
-                fileURL: textURL,
-                filename: "shared-text.txt",
-                contentType: "text/plain"
-            )
-            removeTemporaryFile(at: textURL)
-            return upload
-        } catch {
-            removeTemporaryFile(at: textURL)
-            throw error
         }
     }
 
@@ -197,7 +174,7 @@ final class ShareViewController: UIViewController {
     }
 
     private func webURL(from text: String) -> URL? {
-        IngestClient.webURL(from: text)
+        PerkeepClient.webURL(from: text)
     }
 
     private func removeTemporaryFile(at url: URL) {
@@ -208,11 +185,6 @@ final class ShareViewController: UIViewController {
             NSLog("Could not remove temporary share file: %@", error.localizedDescription)
         }
     }
-}
-
-enum SharedItem {
-    case file(PreparedFileUpload)
-    case url(URL)
 }
 
 enum ShareLoadError: Error {
