@@ -980,12 +980,14 @@ name = "trove-perkeep"
 version = "0.1.0"
 source = { editable = "packages/trove-perkeep" }
 dependencies = [
+    { name = "pydantic" },
     { name = "trove-fetch" },
     { name = "websockets" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "pydantic", specifier = ">=2.14" },
     { name = "trove-fetch", editable = "packages/trove-fetch" },
     { name = "websockets", specifier = ">=14" },
 ]
