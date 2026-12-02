@@ -27,7 +27,10 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
       - "127.0.0.1:${TROVE_PERKEEP_PORT:-3179}:8080"
-    networks: [private, public]
+    networks:
+      private:
+        ipv4_address: 172.28.0.10
+      public: {}
     healthcheck:
       test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
       interval: 10s
@@ -39,9 +42,37 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  trove:
+    profiles: [runtime]
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    environment:
+      TROVE_PERKEEP_ORIGIN: http://172.28.0.10:8080
+      TROVE_PERKEEP_USERNAME: owner
+      TROVE_PERKEEP_PASSWORD_FILE: /var/lib/perkeep/.config/perkeep/owner-password
+      TROVE_PERKEEP_TIMEOUT: "30"
+    volumes:
+      - perkeep-data:/var/lib/perkeep:ro
+    networks: [private]
+    depends_on:
+      proxy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/trove-perkeep-ready"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
+      retries: 3
+    restart: unless-stopped
+
 networks:
   private:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
   public: {}
 
 volumes:

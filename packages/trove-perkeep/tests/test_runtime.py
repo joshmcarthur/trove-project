@@ -56,6 +56,19 @@ def test_clear_ready_removes_stale_marker(tmp_path, monkeypatch):
     assert not marker.exists()
 
 
+def test_runtime_accepts_password_file(monkeypatch):
+    from trove_perkeep.runtime import _environment
+
+    monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://proxy:8080")
+    monkeypatch.setenv("TROVE_PERKEEP_PASSWORD_FILE", "/run/secret/perkeep-password")
+    monkeypatch.delenv("TROVE_PERKEEP_PASSWORD", raising=False)
+
+    args = _environment([])
+
+    assert args.password is None
+    assert args.password_file == "/run/secret/perkeep-password"
+
+
 @pytest.mark.parametrize(
     ("variable", "value"),
     [
