@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.1.0 (2026-12-02)
+
+
+### Features
+
+* accept iPhone HEIC uploads ([#144](https://github.com/joshmcarthur/trove-project/issues/144)) ([#162](https://github.com/joshmcarthur/trove-project/issues/162)) ([7a99c28](https://github.com/joshmcarthur/trove-project/commit/7a99c284c99347cf95f4ca4b7a801386abbcd9e8))
+* accept links and files in iOS share extension ([#205](https://github.com/joshmcarthur/trove-project/issues/205)) ([50a79ca](https://github.com/joshmcarthur/trove-project/commit/50a79ca5c65c6ed337e257823bdc2cf6239ef12d))
+* add a SwiftUI share-to app that posts to ingest ([#143](https://github.com/joshmcarthur/trove-project/issues/143)) ([#167](https://github.com/joshmcarthur/trove-project/issues/167)) ([eec7cd0](https://github.com/joshmcarthur/trove-project/commit/eec7cd041169367708ae2ec6dd4dd33689c4fe0c))
+* add the wall SPA with provenance ([#128](https://github.com/joshmcarthur/trove-project/issues/128)) ([#160](https://github.com/joshmcarthur/trove-project/issues/160)) ([f15db77](https://github.com/joshmcarthur/trove-project/commit/f15db77f0cc8c2b7462aade8bd881fb3f9513f60))
+* admin, backup tarball, and supervisord process list ([#129](https://github.com/joshmcarthur/trove-project/issues/129)) ([#161](https://github.com/joshmcarthur/trove-project/issues/161)) ([343654c](https://github.com/joshmcarthur/trove-project/commit/343654c461a29d1980c8dd26316f47d8ae79acbc))
+* declare bulb, reference_shot, and link types ([#145](https://github.com/joshmcarthur/trove-project/issues/145)) ([#163](https://github.com/joshmcarthur/trove-project/issues/163)) ([b2c0306](https://github.com/joshmcarthur/trove-project/commit/b2c03061e7dcda234a65c121032fb74d12b64b86))
+* fill registered types through an OpenAI-compatible call ([#130](https://github.com/joshmcarthur/trove-project/issues/130)) ([#165](https://github.com/joshmcarthur/trove-project/issues/165)) ([9814fb5](https://github.com/joshmcarthur/trove-project/commit/9814fb5ccf3c25729aa596d40190e4748571fb40))
+* ingest mp4 and quicktime as video captures ([#150](https://github.com/joshmcarthur/trove-project/issues/150)) ([#170](https://github.com/joshmcarthur/trove-project/issues/170)) ([955c350](https://github.com/joshmcarthur/trove-project/commit/955c3502329b8655f78577a8eff5061898d2a7a0))
+* **ops:** add backup and container support ([0a9c913](https://github.com/joshmcarthur/trove-project/commit/0a9c9133ddb6bb0eadfbe70c8c634d091b052582))
+* owner passkey, wall PKCE, and long-lived ingest tokens ([#127](https://github.com/joshmcarthur/trove-project/issues/127)) ([#159](https://github.com/joshmcarthur/trove-project/issues/159)) ([0fe7241](https://github.com/joshmcarthur/trove-project/commit/0fe72410bf2cc66d0d490d98c88b2908402f9b54))
+* port palette, PDF and poster processors ([e815e2d](https://github.com/joshmcarthur/trove-project/commit/e815e2d130ab135982f105c41466299a2cc729b3))
+* port the Django spike so the 13 core tests pass ([#158](https://github.com/joshmcarthur/trove-project/issues/158)) ([bb51a2e](https://github.com/joshmcarthur/trove-project/commit/bb51a2e795a5036ff9739e6d3046b87a784655ec))
+* reject empty and oversized shares without dropping duplicates ([#151](https://github.com/joshmcarthur/trove-project/issues/151)) ([#172](https://github.com/joshmcarthur/trove-project/issues/172)) ([44f14a1](https://github.com/joshmcarthur/trove-project/commit/44f14a1023c174e1722204d1085991a855229545))
+* restore a backup by unpacking the tarball ([#146](https://github.com/joshmcarthur/trove-project/issues/146)) ([#169](https://github.com/joshmcarthur/trove-project/issues/169)) ([190ef1e](https://github.com/joshmcarthur/trove-project/commit/190ef1eae9d1cba2b5a2a033e5cefe1180a181b7))
+* ship the phone capture path as a share-sheet Shortcut ([#131](https://github.com/joshmcarthur/trove-project/issues/131)) ([#164](https://github.com/joshmcarthur/trove-project/issues/164)) ([1dabf8a](https://github.com/joshmcarthur/trove-project/commit/1dabf8a8b6e8bcbfcd028c08723531aa5e30d722))
+* store PDFs as document captures with a page count ([#149](https://github.com/joshmcarthur/trove-project/issues/149)) ([#168](https://github.com/joshmcarthur/trove-project/issues/168)) ([e70d727](https://github.com/joshmcarthur/trove-project/commit/e70d7278d47f6d57fb90542b7549aab7a07851a2))
+* treat a posted URL as a link capture ([#147](https://github.com/joshmcarthur/trove-project/issues/147)) ([#166](https://github.com/joshmcarthur/trove-project/issues/166)) ([bacf9ea](https://github.com/joshmcarthur/trove-project/commit/bacf9eac42877cf9797aee5b45e37cd6b5ca94c5))
+* unfurl a public link into a title and preview image ([#152](https://github.com/joshmcarthur/trove-project/issues/152)) ([#173](https://github.com/joshmcarthur/trove-project/issues/173)) ([53e7fe2](https://github.com/joshmcarthur/trove-project/commit/53e7fe278a64b808fe50b1fcddfba0494773e736))
+
+
+### Bug Fixes
+
+* **ingest:** scan all declared ftyp brands ([108327c](https://github.com/joshmcarthur/trove-project/commit/108327c9e5bb97adf61db0340b5fb182ffa17e18))
+* isolate Django plugin references ([#236](https://github.com/joshmcarthur/trove-project/issues/236)) ([eae39c8](https://github.com/joshmcarthur/trove-project/commit/eae39c8d93c9e547898713f7da973f54fafc7b46))
