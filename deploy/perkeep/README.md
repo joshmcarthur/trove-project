@@ -47,7 +47,6 @@ status`. Remove it with `tailscale serve --https=443 off`. While the stack is
 down, Tailscale returns `502`.
 
 Do not run `tailscale funnel`. Funnel publishes the route to the internet.
-
 ## Start
 
 Run from the repository root:
@@ -69,7 +68,6 @@ depends_on:
 That Trove service joins the `private` network and publishes no port. Perkeep
 never depends on Trove, so capture, search and the UI keep working while Trove
 is stopped.
-
 Open `http://127.0.0.1:3179/ui/`. The username is `owner`. Show the password
 with:
 
@@ -118,7 +116,6 @@ This deletes the archive, the password and the signing key. You cannot undo it.
 TROVE_TEST_PERKEEP=1 uv run --all-extras pytest packages/trove-perkeep/tests/test_perkeep_contract.py
 ```
 
-<<<<<<< HEAD
 The `trove-perkeep` contract test starts this stack as a separate Compose
 project on a random loopback port, so every request goes through the proxy.
 It checks that unauthenticated HTTP requests and WebSocket upgrades get `401`.
