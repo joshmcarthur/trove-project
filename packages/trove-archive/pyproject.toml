@@ -11,3 +11,6 @@ archive = "trove_archive"
 [build-system]
 requires = ["uv_build>=0.9.4,<0.12"]
 build-backend = "uv_build"
+
+[tool.trove-ci]
+chromium = true
