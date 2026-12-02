@@ -13,13 +13,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 from trove_perkeep import (
     PerkeepClient,
     PerkeepError,
+    Policy,
     RecordContext,
     RecordShapeError,
+    ResponseTooLarge,
+    Tool,
     pending_query,
     redispatch_pending,
+    run_tools,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -371,3 +376,73 @@ def test_record_context_rejects_ambiguous_camli_content(client):
 
     with pytest.raises(RecordShapeError, match="ambiguous camliContent"):
         RecordContext.load(client, permanode)
+
+
+class NoOptions(BaseModel):
+    pass
+
+
+def _text_stats(tool_input):
+    """A small real tool: count the bytes, words and lines of a text record."""
+    if not (tool_input.record.mime_type or "").startswith("text/"):
+        raise ValueError(f"not text: {tool_input.record.mime_type}")
+    text = tool_input.content.decode()
+    return {
+        "bytes": len(tool_input.content),
+        "words": len(text.split()),
+        "lines": len(text.splitlines()),
+    }
+
+
+TEXT_STATS = Tool("text_stats", "1", "Text size counts.", NoOptions, _text_stats)
+
+
+def _decide(record, tool=TEXT_STATS):
+    raw = {"tools": [{"name": tool.name, "options": {}}], "reason": "contract"}
+    return Policy("contract", "1", (tool,), lambda _: raw).decide(record)
+
+
+def test_tool_output_is_published_and_a_retry_reuses_it(client):
+    captured = client.capture_text("one two\nthree", title="Stats")
+    record = RecordContext.load(client, captured.permanode_ref)
+
+    (first,) = run_tools(client, record, _decide(record))
+
+    assert first.status == "written"
+    output = json.loads(client.fetch_blob(first.output_ref))
+    assert output["result"] == {"bytes": 13, "words": 3, "lines": 2}
+    assert output["input"] == {
+        "ref": captured.permanode_ref,
+        "fileRef": captured.file_ref,
+        "contentRef": captured.content_ref,
+    }
+    assert output["inputFingerprint"] == record.fingerprint()
+    reloaded = RecordContext.load(client, captured.permanode_ref)
+    assert reloaded.attributes["trove-output-text_stats"] == (first.output_ref,)
+    assert reloaded.fingerprint() == record.fingerprint()
+
+    (again,) = run_tools(client, reloaded, _decide(reloaded))
+
+    assert (again.status, again.output_ref) == ("reused", first.output_ref)
+    after = RecordContext.load(client, captured.permanode_ref)
+    assert after.attributes["trove-output-text_stats"] == (first.output_ref,)
+
+
+def test_tool_failure_on_a_real_record_writes_nothing(client):
+    captured = client.capture_file(b"\x89PNG\r\n\x1a\n" + secrets.token_bytes(8))
+    record = RecordContext.load(client, captured.permanode_ref)
+
+    (run,) = run_tools(client, record, _decide(record))
+
+    assert run.status == "failed" and "not text" in run.error
+    after = RecordContext.load(client, captured.permanode_ref)
+    assert "trove-output-text_stats" not in after.attributes
+
+
+def test_fetch_file_is_bounded_through_the_download_helper(client):
+    data = secrets.token_bytes(2048)
+    captured = client.capture_file(data, file_name="bounded.bin")
+
+    assert client.fetch_file(captured.file_ref, len(data)) == data
+    with pytest.raises(ResponseTooLarge):
+        client.fetch_file(captured.file_ref, len(data) - 1)

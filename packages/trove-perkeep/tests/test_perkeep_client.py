@@ -10,6 +10,7 @@ from trove_perkeep import (
     CaptureRefs,
     PerkeepClient,
     PerkeepError,
+    ResponseTooLarge,
     SearchWatch,
 )
 
@@ -105,6 +106,7 @@ def test_base_url_must_be_an_origin(base_url):
         {"blobRoot": "http://elsewhere.example/bs/"},
         {"blobRoot": "//elsewhere.example/bs/"},
         {"searchRoot": None},
+        {"downloadHelper": "//elsewhere.example/download/"},
         {"signing": {"publicKeyBlobRef": SIGNER, "signHandler": "sign"}},
     ],
 )
@@ -116,6 +118,35 @@ def test_discovery_roots_must_be_origin_relative(perkeep, overrides):
 
     assert raised.value.operation == "discover"
     assert raised.value.path == "/?camli.mode=config"
+
+
+FILE = "sha224-" + "b" * 56
+
+
+def test_fetch_file_uses_the_discovered_download_helper(perkeep):
+    perkeep.routes["/?camli.mode=config"] = (
+        200,
+        _discovery(downloadHelper="/ui/download/"),
+    )
+    perkeep.routes[f"/ui/download/{FILE}/"] = (200, b"12345")
+
+    assert perkeep.client().fetch_file(FILE, 5) == b"12345"
+
+
+def test_fetch_file_refuses_content_over_the_limit(perkeep):
+    perkeep.routes["/?camli.mode=config"] = (
+        200,
+        _discovery(downloadHelper="/ui/download/"),
+    )
+    perkeep.routes[f"/ui/download/{FILE}/"] = (200, b"123456")
+
+    with pytest.raises(ResponseTooLarge, match="larger than 5 bytes"):
+        perkeep.client().fetch_file(FILE, 5)
+
+
+def test_fetch_file_needs_a_download_helper(perkeep):
+    with pytest.raises(PerkeepError, match="downloadHelper"):
+        perkeep.client().fetch_file(FILE, 5)
 
 
 def test_error_keeps_status_operation_and_path_without_credentials(perkeep):

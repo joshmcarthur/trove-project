@@ -1,0 +1,193 @@
+import hashlib
+import json
+import threading
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import BaseModel
+
+from .decision import Decision, Tool, ToolInput
+from .perkeep_client import PerkeepClient, ResponseTooLarge
+from .perkeep_error import _DETAIL_LIMIT, PerkeepError
+from .record_context import RecordContext
+
+MAX_CONTENT_BYTES = 16 * 1024 * 1024
+MAX_OUTPUT_BYTES = 1024 * 1024
+TOOL_TIMEOUT = 60.0
+MAX_ABANDONED_THREADS = 4
+
+Status = Literal["written", "reused", "failed", "timeout"]
+
+
+@dataclass(frozen=True)
+class ToolRun:
+    """The outcome of one chosen tool.
+
+    ``written`` published a new output claim. ``reused`` found the same output
+    ref already claimed on the record. ``failed`` and ``timeout`` wrote
+    nothing; ``error`` says why. ``failed`` is not always permanent: it also
+    reports oversize content and the abandoned-thread cap, so a caller must not
+    treat it as terminal without reading ``error``. Terminal state belongs to
+    the caller: no decision or seen claim is written here.
+    """
+
+    tool: Tool
+    options: BaseModel
+    status: Status
+    input_fingerprint: str
+    output_ref: str | None = None
+    error: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.status in {"written", "reused"}
+
+
+class _ToolFailure(Exception):
+    def __init__(self, status: Status, message: str) -> None:
+        super().__init__(message[:_DETAIL_LIMIT])
+        self.status = status
+
+
+_abandoned: list[threading.Thread] = []
+_abandoned_lock = threading.Lock()
+
+
+def run_tools(
+    client: PerkeepClient, record: RecordContext, decision: Decision
+) -> tuple[ToolRun, ...]:
+    """Run each tool a decision chose, in the policy's order.
+
+    A no-op decision makes no client call. For each tool the output blob is
+    uploaded first, then ``trove-output-<tool>`` is added to the record. The
+    blob is deterministic, so a retry yields the same ref: Perkeep dedupes the
+    blob, and a ref already claimed on ``record`` is not claimed again. The
+    tool still runs on a retry. A tool failure or timeout is returned and does
+    not stop the other tools. Perkeep errors propagate, and a caller that
+    sees one retries; tools that already wrote are then reused. Record content
+    is read once per call, even on a retry, within ``MAX_CONTENT_BYTES``, and
+    must hash to the record's ``wholeRef`` so a cut-off download is never
+    published. ``record`` must be freshly loaded, and callers must not run one
+    record concurrently, or an equal claim can be added twice.
+    """
+    if decision.no_op:
+        return ()
+    fingerprint = record.fingerprint()
+    content: bytes | None = None
+    oversize = None
+    try:
+        content = client.fetch_file(record.file_ref, MAX_CONTENT_BYTES)
+        _verify(content, record.content_ref)
+    except ResponseTooLarge as error:
+        oversize = _ToolFailure("failed", str(error))
+    runs = []
+    for choice in decision.tools:
+        tool, options = choice.tool, choice.options
+        try:
+            if content is None:
+                raise oversize
+            envelope = _envelope(tool, options, record, fingerprint, content)
+            ref = client.upload_blob(envelope)
+            attribute = f"trove-output-{tool.name}"
+            reused = ref in record.attributes.get(attribute, ())
+            if not reused:
+                client.add_attribute(record.ref, attribute, ref)
+            status: Status = "reused" if reused else "written"
+            runs.append(ToolRun(tool, options, status, fingerprint, ref))
+        except _ToolFailure as failure:
+            runs.append(
+                ToolRun(tool, options, failure.status, fingerprint, error=str(failure))
+            )
+    return tuple(runs)
+
+
+def _envelope(
+    tool: Tool,
+    options: BaseModel,
+    record: RecordContext,
+    fingerprint: str,
+    content: bytes,
+) -> bytes:
+    """Run the tool and return its canonical output bytes."""
+    # Serialise options first, so a tool that mutates them cannot change the
+    # output identity.
+    try:
+        published = options.model_dump(mode="json")
+    except ValueError as error:
+        raise _ToolFailure("failed", f"tool {tool.name} options: {error}") from error
+    result = _execute(tool, ToolInput(record, options, content))
+    try:
+        data = json.dumps(
+            {
+                "tool": tool.name,
+                "toolVersion": tool.version,
+                "input": {
+                    "ref": record.ref,
+                    "fileRef": record.file_ref,
+                    "contentRef": record.content_ref,
+                },
+                "inputFingerprint": fingerprint,
+                "options": published,
+                "result": result,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode()
+    except (TypeError, ValueError, RecursionError) as error:
+        raise _ToolFailure(
+            "failed", f"tool {tool.name} result is not JSON: {error}"
+        ) from error
+    if len(data) > MAX_OUTPUT_BYTES:
+        raise _ToolFailure(
+            "failed", f"tool {tool.name} output exceeds {MAX_OUTPUT_BYTES} bytes"
+        )
+    return data
+
+
+def _execute(tool: Tool, tool_input: ToolInput) -> object:
+    """Return the tool result, or raise ``_ToolFailure``.
+
+    There are no isolated workers, so an overrunning tool cannot be killed.
+    Its daemon thread is abandoned, still holds the content, and its late
+    result is discarded. After ``MAX_ABANDONED_THREADS`` overruns that are
+    still running, no further tool starts.
+    """
+    with _abandoned_lock:
+        _abandoned[:] = [thread for thread in _abandoned if thread.is_alive()]
+        overrunning = len(_abandoned)
+    if overrunning >= MAX_ABANDONED_THREADS:
+        raise _ToolFailure(
+            "failed", f"{overrunning} earlier tool runs are still overrunning"
+        )
+    outcome: list[tuple[bool, object]] = []
+
+    def target() -> None:
+        try:
+            outcome.append((True, tool.run(tool_input)))
+        except BaseException as error:
+            text = f"{type(error).__name__}: {error}"
+            outcome.append((False, text[:_DETAIL_LIMIT]))
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(TOOL_TIMEOUT)
+    if not outcome:
+        with _abandoned_lock:
+            _abandoned.append(thread)
+        raise _ToolFailure(
+            "timeout", f"tool {tool.name} exceeded {TOOL_TIMEOUT:g} seconds"
+        )
+    succeeded, value = outcome[0]
+    if not succeeded:
+        raise _ToolFailure("failed", str(value))
+    return value
+
+
+def _verify(content: bytes, ref: str) -> None:
+    algorithm, _, digest = ref.partition("-")
+    if algorithm not in {"sha1", "sha224", "sha256"}:
+        raise PerkeepError("fetch file", f"cannot verify content against {ref}")
+    if hashlib.new(algorithm, content).hexdigest() != digest:
+        raise PerkeepError("fetch file", f"content does not match {ref}")

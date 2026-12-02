@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -12,6 +13,22 @@ class DecisionError(ValueError):
     """Policy output that is not a complete, valid decision."""
 
 
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
+@dataclass(frozen=True)
+class ToolInput:
+    """What a tool run sees: one bounded record, its options and its content.
+
+    ``content`` is the record's whole file content, read within a size limit.
+    A tool never receives the Perkeep client.
+    """
+
+    record: RecordContext
+    options: BaseModel
+    content: bytes
+
+
 @dataclass(frozen=True)
 class Tool:
     """A tool a policy may choose.
@@ -21,18 +38,30 @@ class Tool:
     but with pydantic's normal JSON-style coercion, so ``"5"`` becomes ``5``
     for an ``int`` option. A tool that wants no coercion sets
     ``ConfigDict(strict=True)`` on its options model.
+
+    ``run`` returns a JSON-serialisable result. It must be deterministic for
+    the same record content, attributes and options, because the result is
+    published as a content-addressed blob that a retry must reproduce.
     """
 
     name: str
     version: str
     description: str
     options: type[BaseModel]
+    run: Callable[[ToolInput], object]
 
     def __post_init__(self) -> None:
         _require_text("tool name", self.name)
+        if not _TOOL_NAME.fullmatch(self.name):
+            raise ValueError(
+                f"tool name {self.name!r} must be lowercase letters, digits "
+                "and underscores, starting with a letter"
+            )
         _require_text(f"tool {self.name} version", self.version)
         if not (isinstance(self.options, type) and issubclass(self.options, BaseModel)):
             raise ValueError(f"tool {self.name} options must be a pydantic model")
+        if not callable(self.run):
+            raise ValueError(f"tool {self.name} run must be callable")
 
 
 @dataclass(frozen=True)

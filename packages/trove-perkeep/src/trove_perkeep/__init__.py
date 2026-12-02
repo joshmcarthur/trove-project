@@ -1,4 +1,4 @@
-from .decision import Decision, DecisionError, Policy, Tool, ToolChoice
+from .decision import Decision, DecisionError, Policy, Tool, ToolChoice, ToolInput
 from .pending_search import (
     PendingSearchWatch,
     pending_query,
@@ -6,10 +6,15 @@ from .pending_search import (
     pending_watch,
     redispatch_pending,
 )
-from .perkeep_client import CaptureRefs, PerkeepClient
+from .perkeep_client import (
+    CaptureRefs,
+    PerkeepClient,
+    ResponseTooLarge,
+)
 from .perkeep_error import PerkeepError
 from .record_context import FingerprintInputs, RecordContext, RecordShapeError
 from .search_watch import SearchWatch
+from .tool_run import ToolRun, run_tools
 
 __all__ = [
     "CaptureRefs",
@@ -25,8 +30,12 @@ __all__ = [
     "pending_watch",
     "RecordContext",
     "RecordShapeError",
+    "ResponseTooLarge",
     "redispatch_pending",
+    "run_tools",
     "SearchWatch",
     "Tool",
     "ToolChoice",
+    "ToolInput",
+    "ToolRun",
 ]
