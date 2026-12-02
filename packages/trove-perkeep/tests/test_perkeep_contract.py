@@ -1,4 +1,6 @@
 import base64
+import hashlib
+import json
 import os
 import secrets
 import socket
@@ -11,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from trove_perkeep import PerkeepClient, PerkeepError
+from trove_perkeep import PerkeepClient, PerkeepError, RecordContext, RecordShapeError
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TROVE_TEST_PERKEEP") != "1",
@@ -275,3 +277,44 @@ def test_archive_survives_down_and_up(sidecar, client):
     assert sidecar.password == password
     restarted = PerkeepClient(sidecar.origin, "owner", password, timeout=10)
     assert restarted.fetch_blob(ref) == data
+
+
+def _capture(client, data: bytes, file_name: str) -> tuple[str, str]:
+    part = client.upload_blob(data)
+    # An unsigned file schema blob. Perkeep indexes its wholeRef and sniffs
+    # its mimeType from the content bytes.
+    schema = {
+        "camliVersion": 1,
+        "camliType": "file",
+        "fileName": file_name,
+        "parts": [{"blobRef": part, "size": len(data)}],
+    }
+    file_ref = client.upload_blob(json.dumps(schema).encode())
+    permanode = client.create_permanode()
+    client.set_attribute(permanode, "camliContent", file_ref)
+    return permanode, file_ref
+
+
+def test_record_context_maps_a_real_capture(client):
+    # The PNG signature makes Perkeep's content sniffing report image/png.
+    data = b"\x89PNG\r\n\x1a\n" + secrets.token_bytes(16)
+    permanode, file_ref = _capture(client, data, "capture.png")
+    client.set_attribute(permanode, "title", "Contract capture")
+    client.set_attribute(permanode, "trove-consider", "true")
+
+    context = RecordContext.load(client, permanode)
+
+    assert (context.ref, context.file_ref) == (permanode, file_ref)
+    assert context.content_ref == "sha224-" + hashlib.sha224(data).hexdigest()
+    assert (context.mime_type, context.file_name) == ("image/png", "capture.png")
+    assert context.attributes["title"] == ("Contract capture",)
+    assert context.fingerprint_inputs()["attributes"] == {"title": ["Contract capture"]}
+
+
+def test_record_context_rejects_ambiguous_camli_content(client):
+    permanode, _ = _capture(client, secrets.token_bytes(16), "one.bin")
+    _, other = _capture(client, secrets.token_bytes(16), "two.bin")
+    client.add_attribute(permanode, "camliContent", other)
+
+    with pytest.raises(RecordShapeError, match="ambiguous camliContent"):
+        RecordContext.load(client, permanode)

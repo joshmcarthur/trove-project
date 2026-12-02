@@ -14,5 +14,6 @@ nav = [
   { "Specification" = "spec.md" },
   { "Roadmap" = "roadmap.md" },
   { "Non-goals" = "non-goals.md" },
+  { "Deletion and purge" = "deletion-and-purge.md" },
   { "Contributing" = "contributing.md" },
 ]
