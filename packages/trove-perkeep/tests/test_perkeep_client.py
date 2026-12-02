@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from trove_perkeep import CaptureRefs, PerkeepClient, PerkeepError
+from trove_perkeep import CaptureRefs, PerkeepClient, PerkeepError, SearchWatch
 
 PASSWORD = "unit-test-secret"
 SIGNER = "sha224-" + "a" * 56
@@ -154,6 +154,31 @@ def test_watch_rejection_keeps_status_and_operation(perkeep):
     error = raised.value
     assert (error.operation, error.status) == ("watch", 401)
     assert error.path == "/my-search/camli/search/ws"
+
+
+def test_search_watch_skips_status_frames_and_other_tags():
+    class FakeConnection:
+        def __init__(self):
+            self.messages = iter(
+                [
+                    json.dumps({"tag": "pending", "status": "ok"}),
+                    json.dumps({"tag": "other", "result": {"blobs": []}}),
+                    json.dumps({"tag": "pending", "result": {"blobs": []}}),
+                ]
+            )
+
+        def recv(self, timeout=None):
+            return next(self.messages)
+
+    watch = SearchWatch.__new__(SearchWatch)
+    watch._connection = FakeConnection()
+    watch._tag = "pending"
+    watch._path = "/my-search/camli/search/ws"
+
+    message = watch.receive(timeout=1)
+
+    assert message["tag"] == "pending"
+    assert "status" not in message
 
 
 def test_upload_requires_confirmation_of_the_ref(perkeep):

@@ -1,4 +1,10 @@
-from .pending_search import pending_query, pending_refs, redispatch_pending
+from .pending_search import (
+    PendingSearchWatch,
+    pending_query,
+    pending_refs,
+    pending_watch,
+    redispatch_pending,
+)
 from .perkeep_client import CaptureRefs, PerkeepClient
 from .perkeep_error import PerkeepError
 from .record_context import FingerprintInputs, RecordContext, RecordShapeError
@@ -9,8 +15,10 @@ __all__ = [
     "FingerprintInputs",
     "PerkeepClient",
     "PerkeepError",
+    "PendingSearchWatch",
     "pending_query",
     "pending_refs",
+    "pending_watch",
     "RecordContext",
     "RecordShapeError",
     "redispatch_pending",

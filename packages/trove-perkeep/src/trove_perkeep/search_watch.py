@@ -53,8 +53,8 @@ class SearchWatch:
     def receive(self, timeout: float | None = None) -> dict[str, Any]:
         """Return the next result message for this subscription.
 
-        Perkeep status messages are skipped. Raises ``TimeoutError`` when no
-        result arrives within ``timeout`` seconds.
+        Perkeep status frames and frames for other tags are skipped. Raises
+        ``TimeoutError`` when no result arrives within ``timeout`` seconds.
         """
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
@@ -67,13 +67,19 @@ class SearchWatch:
                 raise PerkeepError(
                     "watch", "connection closed", path=self._path
                 ) from error
+            except (OSError, WebSocketException) as error:
+                raise PerkeepError("watch", str(error), path=self._path) from error
             try:
                 message = json.loads(raw)
             except ValueError as error:
                 raise PerkeepError(
                     "watch", "message is not JSON", path=self._path
                 ) from error
-            if isinstance(message, dict) and message.get("tag") == self._tag:
+            if (
+                isinstance(message, dict)
+                and message.get("tag") == self._tag
+                and "status" not in message
+            ):
                 return message
 
     def close(self) -> None:

@@ -2,9 +2,11 @@ import copy
 
 import pytest
 from trove_perkeep import (
+    PendingSearchWatch,
     PerkeepError,
     pending_query,
     pending_refs,
+    pending_watch,
     redispatch_pending,
 )
 
@@ -26,6 +28,23 @@ class SearchClient:
         if record is None:
             raise KeyError(ref)
         return record
+
+
+class FakeWatch:
+    def __init__(self, messages):
+        self.messages = list(messages)
+        self.closed = False
+
+    def receive(self, timeout=None):
+        if not self.messages:
+            raise TimeoutError
+        message = self.messages.pop(0)
+        if isinstance(message, PerkeepError):
+            raise message
+        return message
+
+    def close(self):
+        self.closed = True
 
 
 def test_pending_query_is_authoritative_and_policy_scoped():
@@ -101,3 +120,95 @@ def test_redispatch_propagates_record_shape_errors():
         list(redispatch_pending(client, "policy@1"))
 
     assert "not a permanode" in str(raised.value)
+
+
+def test_pending_watch_uses_authoritative_policy_query():
+    query = pending_query("policy@1", limit=25)
+    fake_watch = FakeWatch([{"tag": "pending"}])
+
+    class WatchClient:
+        def watch(self, tag, sent_query):
+            assert tag == "pending"
+            assert sent_query == query
+            return fake_watch
+
+    watch = pending_watch(WatchClient(), "policy@1", limit=25)
+
+    assert watch is fake_watch
+
+
+def test_pending_search_watch_initial_and_duplicate_snapshots():
+    ref = "sha224-" + "a" * 56
+    file_ref = "sha224-" + "f" * 56
+    whole_ref = "sha224-" + "1" * 56
+    record = {
+        "camliType": "permanode",
+        "permanode": {"attr": {"camliContent": [file_ref], "title": ["Lamp"]}},
+    }
+    file = {
+        "camliType": "file",
+        "file": {
+            "wholeRef": whole_ref,
+            "mimeType": "image/png",
+            "fileName": "lamp.png",
+        },
+    }
+    client = SearchClient(
+        [{"blobs": [{"blob": ref}, {"blob": ref}]}],
+        records={ref: [record], file_ref: [file]},
+    )
+    fake_watch = FakeWatch([{"tag": "pending"}, {"tag": "pending"}])
+
+    def watch(tag, query):
+        assert query == pending_query("policy@1")
+        return fake_watch
+
+    client.watch = watch
+    pending = PendingSearchWatch(client, "policy@1")
+
+    contexts = pending.start()
+    assert [context.ref for context in contexts] == [ref]
+    assert pending.receive(timeout=1) == []
+    pending.close()
+
+
+def test_pending_search_watch_reconnect_resyncs_authoritatively():
+    ref = "sha224-" + "a" * 56
+    file_ref = "sha224-" + "f" * 56
+    whole_ref = "sha224-" + "1" * 60
+    record = {
+        "camliType": "permanode",
+        "permanode": {"attr": {"camliContent": [file_ref], "title": ["Lamp"]}},
+    }
+    file = {
+        "camliType": "file",
+        "file": {"wholeRef": whole_ref, "mimeType": "text/plain"},
+    }
+    client = SearchClient(
+        [{"blobs": [{"blob": ref}]}],
+        records={ref: [record], file_ref: [file]},
+    )
+    watches = [
+        FakeWatch(
+            [
+                PerkeepError(
+                    "watch",
+                    "connection closed",
+                    path="/my-search/camli/search/ws",
+                )
+            ]
+        ),
+        FakeWatch([{"tag": "pending"}]),
+    ]
+
+    def watch(tag, query):
+        return watches.pop(0)
+
+    client.watch = watch
+    pending = PendingSearchWatch(client, "policy@1")
+    pending.start()
+
+    contexts = pending.receive(timeout=1)
+
+    assert [context.ref for context in contexts] == [ref]
+    assert watches == []
