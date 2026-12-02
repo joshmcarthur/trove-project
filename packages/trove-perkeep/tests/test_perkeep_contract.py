@@ -7,7 +7,14 @@ import time
 from collections.abc import Iterator
 
 import pytest
-from trove_perkeep import PerkeepClient, PerkeepError, RecordContext, RecordShapeError
+from trove_perkeep import (
+    PerkeepClient,
+    PerkeepError,
+    RecordContext,
+    RecordShapeError,
+    pending_query,
+    redispatch_pending,
+)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TROVE_TEST_PERKEEP") != "1",
@@ -177,6 +184,39 @@ def test_pending_search_excludes_records_after_seen_marker(client):
     assert _refs(client.search_pages(pending)) == [permanode]
     client.add_attribute(permanode, "trove-seen", marker)
     assert _refs(client.search_pages(pending)) == []
+
+
+def test_redispatch_is_distinct_by_policy_version(client):
+    data = b"redispatch " + secrets.token_bytes(16)
+    part = client.upload_blob(data)
+    schema = {
+        "camliVersion": 1,
+        "camliType": "file",
+        "fileName": "redispatch.txt",
+        "parts": [{"blobRef": part, "size": len(data)}],
+    }
+    file_ref = client.upload_blob(json.dumps(schema).encode())
+    permanode = client.create_permanode()
+    client.set_attribute(permanode, "camliContent", file_ref)
+    client.set_attribute(permanode, "title", "Redispatch")
+    client.set_attribute(permanode, "trove-consider", "true")
+
+    for ref in _refs(client.search_pages(pending_query("policy@1"))):
+        if ref != permanode:
+            client.add_attribute(ref, "trove-seen", "policy@1")
+
+    policy_1 = list(redispatch_pending(client, "policy@1"))
+    assert [context.ref for context in policy_1] == [permanode]
+
+    client.add_attribute(permanode, "trove-seen", "policy@1")
+    assert list(redispatch_pending(client, "policy@1")) == []
+
+    for ref in _refs(client.search_pages(pending_query("policy@2"))):
+        if ref != permanode:
+            client.add_attribute(ref, "trove-seen", "policy@2")
+
+    policy_2 = list(redispatch_pending(client, "policy@2"))
+    assert [context.ref for context in policy_2] == [permanode]
 
 
 def test_search_pages_cover_every_result_once(client):
