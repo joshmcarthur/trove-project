@@ -130,6 +130,9 @@ class PendingSearchWatch:
         """Treat the next snapshot as a wake-up, then resync authoritatively.
 
         Status frames and duplicate snapshots do not create extra work.
+
+        Raises ``TimeoutError`` when the watch is quiet. A lost connection
+        reconnects and resyncs instead.
         """
         if self._watch is None:
             return self.start()

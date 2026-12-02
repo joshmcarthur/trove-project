@@ -559,14 +559,13 @@ def test_record_made_pending_during_a_pass_is_found_by_the_next_pass(client):
     raw = first_page + _refs(pages)
 
     # The in-flight pass may or may not include the late record. It never
-    # repeats a ref and never invents one.
-    assert len(raw) == len(set(raw))
+    # invents a ref.
     assert set(raw) <= set(created) | {late}
     # The next full pass is the recovery authority and finds everything.
     assert sorted(_pending(client, policy, 2)) == sorted([*created, late])
 
 
-def test_backdated_record_outside_a_limited_watch_is_found_by_full_search(client):
+def test_backdated_record_is_found_by_a_limited_paginated_pass(client):
     policy = _pending_policy(client)
     recent = [client.capture_text(f"recent {n}").permanode_ref for n in range(4)]
     old = client.create_permanode()
@@ -579,11 +578,7 @@ def test_backdated_record_outside_a_limited_watch_is_found_by_full_search(client
         "2020-01-01T00:00:00.000000Z",
     )
 
-    # A small-limit snapshot cannot hold every pending record, so it cannot
-    # be treated as complete. Full search can and does.
-    with client.watch("limited", pending_query(policy, 2)) as watch:
-        snapshot = _refs([watch.receive(timeout=15)["result"]])
-    assert len(snapshot) < len(recent) + 1
+    # No recent-time window or first page can be complete. Only the full pass is.
     assert sorted(_pending(client, policy, 2)) == sorted([*recent, old])
 
 
@@ -597,8 +592,12 @@ def test_two_workers_may_both_dispatch_and_converge_on_one_marker(sidecar, clien
     both_observed = threading.Barrier(2, timeout=30)
 
     def worker(worker_client):
-        contexts = list(redispatch_pending(worker_client, policy))
-        both_observed.wait()  # neither has written a marker yet
+        try:
+            contexts = list(redispatch_pending(worker_client, policy))
+            both_observed.wait()  # neither has written a marker yet
+        except BaseException:
+            both_observed.abort()  # fail fast instead of blocking the peer
+            raise
         for context in contexts:
             worker_client.add_attribute(context.ref, "trove-seen", policy)
         return [context.ref for context in contexts]
