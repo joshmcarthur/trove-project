@@ -5,16 +5,20 @@ import os
 import secrets
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 from trove_perkeep import (
+    PendingSearchWatch,
     PerkeepClient,
     PerkeepError,
     Policy,
@@ -23,6 +27,7 @@ from trove_perkeep import (
     ResponseTooLarge,
     Tool,
     pending_query,
+    pending_refs,
     redispatch_pending,
     run_tools,
 )
@@ -324,6 +329,308 @@ def test_websocket_upgrade_keeps_external_host(sidecar):
     # Perkeep rejects an upgrade whose Origin does not match Host, so this
     # fails if the proxy rewrites Host.
     assert " 101 " in _upgrade(sidecar)
+
+
+# Observation and recovery edge cases (#274).
+#
+# Contract: the full paginated pending search is the only recovery authority.
+# A watch message is a wake-up hint. Duplicate dispatch is bounded: at most one
+# per worker pass and one per connection. Completion is a multi-valued
+# `trove-seen` marker, so a repeated marker never changes resolved state.
+
+
+def _pending_policy(client, label: str = "edge", version: str = "1") -> str:
+    """Return a fresh policy identity with every existing record marked seen.
+
+    The sidecar is shared, so records from other tests are pending for a new
+    policy. Marking them seen leaves only this test's records pending.
+    """
+    policy = f"{label}-{secrets.token_hex(6)}@{version}"
+    _mark_older_seen(client, policy)
+    return policy
+
+
+def _mark_older_seen(client, policy: str) -> None:
+    for ref in _refs(client.search_pages(pending_query(policy))):
+        client.add_attribute(ref, "trove-seen", policy)
+
+
+def _pending(client, policy: str, limit: int | None = None) -> list[str]:
+    return _refs(client.search_pages(pending_query(policy, limit)))
+
+
+def _claim_at(client, permanode: str, claim_type: str, attr: str, value: str, date):
+    """Publish a signed claim with an explicit claimDate (the client has none)."""
+    unsigned = {
+        "camliVersion": 1,
+        "camliType": "claim",
+        "camliSigner": client._signer,
+        "claimDate": date,
+        "permaNode": permanode,
+        "claimType": claim_type,
+        "attribute": attr,
+        "value": value,
+    }
+    return client.upload_blob(client._sign(unsigned))
+
+
+def _receive_until(pending, ref: str, timeout: float = 20.0):
+    """Collect wake-up deliveries until ``ref`` arrives. A bounded wait."""
+    deadline = time.monotonic() + timeout
+    delivered = []
+    while ref not in {context.ref for context in delivered}:
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, f"no wake-up delivered {ref} within {timeout}s"
+        try:
+            delivered += pending.receive(timeout=min(remaining, 2.0))
+        except TimeoutError:
+            continue
+    return delivered
+
+
+def test_quiet_watch_does_not_redeliver_pending_records(client):
+    policy = _pending_policy(client)
+    captured = client.capture_text("quiet")
+
+    with closing(PendingSearchWatch(client, policy)) as pending:
+        assert [c.ref for c in pending.start()] == [captured.permanode_ref]
+        # The initial snapshot may arrive first. It must add nothing. Then the
+        # watch goes quiet and a timeout must not look like a lost connection.
+        for _ in range(5):
+            try:
+                assert pending.receive(timeout=1) == []
+            except TimeoutError:
+                break
+        else:
+            pytest.fail("watch never went quiet")
+
+
+def test_new_capture_is_delivered_by_wake_up_and_recovered_by_search(client):
+    policy = _pending_policy(client)
+
+    with closing(PendingSearchWatch(client, policy)) as pending:
+        assert pending.start() == []
+        captured = client.capture_text("fresh capture", title="Fresh")
+        delivered = _receive_until(pending, captured.permanode_ref)
+
+    assert [c.ref for c in delivered] == [captured.permanode_ref]
+    assert delivered[0].attributes["trove-consider"] == ("true",)
+    assert _pending(client, policy) == [captured.permanode_ref]
+    client.add_attribute(captured.permanode_ref, "trove-seen", policy)
+    assert _pending(client, policy) == []
+
+
+def test_old_record_updated_later_is_delivered_and_seen_is_not_invalidated(client):
+    old = client.capture_text("old", title="Old").permanode_ref
+    client.set_attribute(old, "trove-consider", "false")
+    policy = _pending_policy(client)
+    assert old not in _pending(client, policy)
+
+    with closing(PendingSearchWatch(client, policy)) as pending:
+        pending.start()
+        client.set_attribute(old, "trove-consider", "true")
+        delivered = _receive_until(pending, old)
+    assert [c.ref for c in delivered] == [old]
+
+    before = delivered[0].fingerprint()
+    client.add_attribute(old, "trove-seen", policy)
+    client.set_attribute(old, "title", "Old, edited")
+
+    # Seen does not invalidate on later input claims. A new policy identity
+    # (or a force, deferred to #277) is the only way to reprocess.
+    assert _pending(client, policy) == []
+    assert RecordContext.load(client, old).fingerprint() != before
+
+
+def test_backdated_claims_use_no_time_window(client):
+    policy = _pending_policy(client)
+    record = client.create_permanode()
+    _claim_at(
+        client,
+        record,
+        "set-attribute",
+        "trove-consider",
+        "true",
+        "2020-01-01T00:00:00.000000Z",
+    )
+
+    assert _pending(client, policy) == [record]
+
+    _claim_at(
+        client,
+        record,
+        "add-attribute",
+        "trove-seen",
+        policy,
+        "2020-01-02T00:00:00.000000Z",
+    )
+    assert _pending(client, policy) == []
+
+
+def test_late_duplicate_seen_marker_leaves_resolved_state_unchanged(client):
+    policy = _pending_policy(client)
+    record = client.capture_text("late").permanode_ref
+    assert _pending(client, policy) == [record]
+
+    client.add_attribute(record, "trove-seen", policy)  # fast worker
+    client.add_attribute(record, "trove-seen", policy)  # slow worker, late
+
+    attrs = client.describe(record)["permanode"]["attr"]
+    assert set(attrs["trove-seen"]) == {policy}
+    assert _pending(client, policy) == []
+
+
+def test_wake_up_delivers_only_new_records_and_reconnect_redelivers_once(client):
+    policy = _pending_policy(client)
+
+    with closing(PendingSearchWatch(client, policy)) as pending:
+        pending.start()
+        first = client.capture_text("first").permanode_ref
+        assert [c.ref for c in _receive_until(pending, first)] == [first]
+        second = client.capture_text("second").permanode_ref
+        # The next snapshot holds both records. Only the new one is delivered.
+        assert [c.ref for c in _receive_until(pending, second)] == [second]
+
+        # A reconnect replaces watch state. Still-pending records are delivered
+        # again once: this is the bounded duplicate.
+        redelivered = pending.reconnect()
+        assert sorted(c.ref for c in redelivered) == sorted([first, second])
+
+    assert sorted(_pending(client, policy)) == sorted([first, second])
+
+
+def test_disconnect_misses_nothing_because_resync_uses_full_search(client):
+    policy = _pending_policy(client)
+    before = client.capture_text("before").permanode_ref
+
+    with closing(PendingSearchWatch(client, policy)) as pending:
+        assert [c.ref for c in pending.start()] == [before]
+        pending._watch.close()  # drop the socket, as a network failure would
+        missed = client.capture_text("while disconnected").permanode_ref
+
+        # The closed connection is detected, so receive reconnects and resyncs.
+        delivered = {c.ref for c in pending.receive(timeout=10)}
+
+    assert missed in delivered
+    assert sorted(_pending(client, policy)) == sorted([before, missed])
+
+
+def test_offline_capture_is_recovered_by_redispatch(client):
+    policy = _pending_policy(client)
+    offline = [client.capture_text(f"offline {n}").permanode_ref for n in range(3)]
+
+    contexts = list(redispatch_pending(client, policy))
+
+    assert sorted(c.ref for c in contexts) == sorted(offline)
+    assert all(c.file_ref and c.content_ref for c in contexts)
+    for context in contexts:
+        client.add_attribute(context.ref, "trove-seen", policy)
+    assert list(redispatch_pending(client, policy)) == []
+
+
+def test_pagination_is_complete_only_through_every_page(client):
+    policy = _pending_policy(client)
+    created = [client.capture_text(f"page {n}").permanode_ref for n in range(7)]
+
+    pages = list(client.search_pages(pending_query(policy, 3)))
+    raw = _refs(pages)
+
+    assert len(pages) >= 3
+    assert len(_refs(pages[:1])) < len(created)  # one page is not complete
+    assert len(raw) == len(set(raw))
+    assert sorted(raw) == sorted(created)
+    assert sorted(pending_refs(client, policy, 3)) == sorted(created)
+
+    # A watch snapshot is bounded by its limit. It is a hint, never the set.
+    with client.watch("snapshot", pending_query(policy, 3)) as watch:
+        snapshot = _refs([watch.receive(timeout=15)["result"]])
+    assert len(snapshot) < len(created)
+    with closing(PendingSearchWatch(client, policy, limit=3)) as pending:
+        assert sorted(c.ref for c in pending.start()) == sorted(created)
+
+
+def test_record_made_pending_during_a_pass_is_found_by_the_next_pass(client):
+    policy = _pending_policy(client)
+    created = [client.capture_text(f"pass {n}").permanode_ref for n in range(5)]
+
+    pages = client.search_pages(pending_query(policy, 2))
+    first_page = _refs([next(pages)])
+    late = client.capture_text("made pending mid-pass").permanode_ref
+    raw = first_page + _refs(pages)
+
+    # The in-flight pass may or may not include the late record. It never
+    # repeats a ref and never invents one.
+    assert len(raw) == len(set(raw))
+    assert set(raw) <= set(created) | {late}
+    # The next full pass is the recovery authority and finds everything.
+    assert sorted(_pending(client, policy, 2)) == sorted([*created, late])
+
+
+def test_backdated_record_outside_a_limited_watch_is_found_by_full_search(client):
+    policy = _pending_policy(client)
+    recent = [client.capture_text(f"recent {n}").permanode_ref for n in range(4)]
+    old = client.create_permanode()
+    _claim_at(
+        client,
+        old,
+        "set-attribute",
+        "trove-consider",
+        "true",
+        "2020-01-01T00:00:00.000000Z",
+    )
+
+    # A small-limit snapshot cannot hold every pending record, so it cannot
+    # be treated as complete. Full search can and does.
+    with client.watch("limited", pending_query(policy, 2)) as watch:
+        snapshot = _refs([watch.receive(timeout=15)["result"]])
+    assert len(snapshot) < len(recent) + 1
+    assert sorted(_pending(client, policy, 2)) == sorted([*recent, old])
+
+
+def test_two_workers_may_both_dispatch_and_converge_on_one_marker(sidecar, client):
+    policy = _pending_policy(client)
+    record = client.capture_text("shared").permanode_ref
+    clients = [
+        client,
+        PerkeepClient(sidecar.origin, "owner", sidecar.password, timeout=10),
+    ]
+    both_observed = threading.Barrier(2, timeout=30)
+
+    def worker(worker_client):
+        contexts = list(redispatch_pending(worker_client, policy))
+        both_observed.wait()  # neither has written a marker yet
+        for context in contexts:
+            worker_client.add_attribute(context.ref, "trove-seen", policy)
+        return [context.ref for context in contexts]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(worker, clients))
+
+    assert results == [[record], [record]]  # duplicate dispatch is accepted
+    attrs = client.describe(record)["permanode"]["attr"]
+    assert set(attrs["trove-seen"]) == {policy}
+    assert _pending(client, policy) == []
+
+
+def test_policy_versions_use_distinct_exact_markers(client):
+    label = f"edge-{secrets.token_hex(6)}"
+    v1, v2, v10 = (f"{label}@{version}" for version in ("1", "2", "10"))
+    for policy in (v1, v2, v10):
+        _mark_older_seen(client, policy)
+    record = client.capture_text("versions").permanode_ref
+
+    client.add_attribute(record, "trove-seen", v1)
+
+    assert _pending(client, v1) == []
+    assert _pending(client, v2) == [record]
+    assert _pending(client, v10) == [record]  # @1 does not hide @10
+
+    client.add_attribute(record, "trove-seen", v2)
+
+    attrs = client.describe(record)["permanode"]["attr"]
+    assert sorted(attrs["trove-seen"]) == sorted([v1, v2])
+    assert _pending(client, v2) == []
+    assert _pending(client, v10) == [record]
 
 
 def test_archive_survives_down_and_up(sidecar, client):
