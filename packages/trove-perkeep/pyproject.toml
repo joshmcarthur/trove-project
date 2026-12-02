@@ -1,0 +1,10 @@
+[project]
+name = "trove-perkeep"
+version = "0.1.0"
+description = "Perkeep HTTP and WebSocket protocol client for Trove"
+requires-python = ">=3.13"
+dependencies = ["websockets>=14"]
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
