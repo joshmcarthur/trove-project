@@ -23,8 +23,11 @@ from trove_perkeep import (
     ResponseTooLarge,
     Tool,
     pending_query,
+    pending_refs,
+    recover_seen,
     redispatch_pending,
     run_tools,
+    settle,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -436,3 +439,122 @@ def test_fetch_file_is_bounded_through_the_download_helper(client):
     assert client.fetch_file(captured.file_ref, len(data)) == data
     with pytest.raises(ResponseTooLarge):
         client.fetch_file(captured.file_ref, len(data) - 1)
+
+
+def _settle_flow(client, ref, policy_name, version, model=None):
+    """Load, decide, run and settle one record, as a worker would."""
+    record = RecordContext.load(client, ref)
+    raw = {"tools": [{"name": "text_stats", "options": {}}], "reason": "contract"}
+    policy = Policy(policy_name, version, (TEXT_STATS,), lambda _: raw)
+    decision = policy.decide(record)
+    runs = run_tools(client, record, decision)
+    return settle(client, record, decision, runs, model=model)
+
+
+def _pending(client, identity) -> list[str]:
+    return list(pending_refs(client, identity))
+
+
+def _decision_values(client, ref) -> list[dict]:
+    attrs = RecordContext.load(client, ref).attributes
+    return [json.loads(value) for value in attrs["trove-decision"]]
+
+
+def test_terminal_decision_then_seen_drops_the_record_from_pending(client):
+    name = "settle-" + secrets.token_hex(4)
+    ref = client.capture_text("one two three", title="Settle").permanode_ref
+    assert ref in _pending(client, f"{name}@1")
+
+    assert _settle_flow(client, ref, name, "1", model="contract-model") == "success"
+
+    assert ref not in _pending(client, f"{name}@1")
+    record = RecordContext.load(client, ref)
+    assert record.attributes["trove-seen"] == (f"{name}@1",)
+    (decision,) = _decision_values(client, ref)
+    assert decision["outcome"] == "success" and decision["model"] == "contract-model"
+    assert (
+        decision["policy"] == name and decision["fingerprint"] == record.fingerprint()
+    )
+    (tool,) = decision["tools"]
+    assert tool["outputRef"] == record.attributes["trove-output-text_stats"][0]
+    assert RecordContext.load(client, ref).fingerprint() == record.fingerprint()
+
+
+def test_terminal_without_seen_recovers_by_writing_only_the_marker(client):
+    name = "recover-" + secrets.token_hex(4)
+    identity = f"{name}@1"
+    twin = client.capture_text("alpha beta", title="Recover").permanode_ref
+    twin_record = RecordContext.load(client, twin)
+    run_policy = Policy(
+        name,
+        "1",
+        (TEXT_STATS,),
+        lambda _: {"tools": [{"name": "text_stats", "options": {}}], "reason": "c"},
+    )
+    decision = run_policy.decide(twin_record)
+    runs = run_tools(client, twin_record, decision)
+
+    class SeenFails:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def add_attribute(self, permanode, attribute, value):
+            if attribute == "trove-seen":
+                raise PerkeepError("claim", "crash before seen")
+            return self.inner.add_attribute(permanode, attribute, value)
+
+    with pytest.raises(PerkeepError):
+        settle(SeenFails(client), twin_record, decision, runs)
+
+    assert twin in _pending(client, identity)
+    reloaded = RecordContext.load(client, twin)
+    assert len(reloaded.attributes["trove-decision"]) == 1
+    assert "trove-seen" not in reloaded.attributes
+
+    assert recover_seen(client, reloaded, identity) is True
+
+    after = RecordContext.load(client, twin)
+    assert len(after.attributes["trove-decision"]) == 1
+    assert after.attributes["trove-seen"] == (identity,)
+    assert twin not in _pending(client, identity)
+    assert len(after.attributes["trove-output-text_stats"]) == 1
+
+
+def test_new_policy_version_keeps_history_and_reenters_pending(client):
+    name = "version-" + secrets.token_hex(4)
+    ref = client.capture_text("x y z", title="Version").permanode_ref
+    _settle_flow(client, ref, name, "1")
+    assert ref not in _pending(client, f"{name}@1")
+    assert ref in _pending(client, f"{name}@2")
+
+    _settle_flow(client, ref, name, "2")
+
+    assert ref not in _pending(client, f"{name}@2")
+    attrs = RecordContext.load(client, ref).attributes
+    assert sorted(attrs["trove-seen"]) == [f"{name}@1", f"{name}@2"]
+    assert sorted(d["policyVersion"] for d in _decision_values(client, ref)) == [
+        "1",
+        "2",
+    ]
+    assert len(attrs["trove-output-text_stats"]) == 1
+
+
+def test_duplicate_settlement_keeps_resolved_state_and_provenance(client):
+    name = "dup-" + secrets.token_hex(4)
+    identity = f"{name}@1"
+    ref = client.capture_text("same same", title="Duplicate").permanode_ref
+    first = RecordContext.load(client, ref)
+    second = RecordContext.load(client, ref)
+    raw = {"tools": [{"name": "text_stats", "options": {}}], "reason": "c"}
+    policy = Policy(name, "1", (TEXT_STATS,), lambda _: raw)
+    for record in (first, second):
+        decision = policy.decide(record)
+        settle(client, record, decision, run_tools(client, record, decision))
+
+    assert ref not in _pending(client, identity)
+    after = RecordContext.load(client, ref)
+    assert set(after.attributes["trove-seen"]) == {identity}
+    assert len(after.attributes["trove-output-text_stats"]) >= 1
+    for value in _decision_values(client, ref):
+        assert value["fingerprint"] == after.fingerprint()
+        assert (value["policy"], value["policyVersion"]) == (name, "1")

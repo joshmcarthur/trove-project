@@ -96,11 +96,29 @@ yields the same ref. A retry fetches the content and runs the tool again, but a
 ref the record already claims is not claimed twice. The content must hash to the
 record's `wholeRef`, so a cut-off download is never published. Content over
 16 MiB fails every chosen tool. After four overrunning tools that are still
-running, no further tool starts. A tool failure, a result over
-1 MiB or a 60 second timeout is returned as state and writes nothing. A tool
-that overruns is not killed, because there are no isolated workers. Terminal
-decision and `trove-seen` claims are not written here. It does not use Trove
-models, and no runtime package uses it yet.
+running, no further tool starts and the later tools are `deferred`. A tool
+failure, a result over 1 MiB or a 60 second timeout is returned as state and
+writes nothing. A tool that overruns is not killed, because there are no
+isolated workers.
+
+`settle` then publishes the terminal state as two multi-valued
+`add-attribute` claims, in this order: `trove-decision`, then
+`trove-seen=<policy>@<version>`. The decision value is bounded canonical JSON:
+policy, version, producer, model, reason, outcome (`no-op`, `success` or
+`failed`), input refs, input fingerprint, each tool's version, status and
+output ref, diagnostics for failed tools, and cost. The caller that ran a model
+passes the model and cost to `settle`. They are not in the deterministic output
+blobs. A `failed` or `timeout` tool is terminal for that policy version, and a
+`deferred` tool is not: nothing is written, and the record stays pending. A
+worker calls `recover_seen` first. If the record already has a decision for
+this policy and input fingerprint, it writes only the missing `trove-seen`
+marker and stops. Otherwise it calls the policy, `run_tools` and `settle`. `trove-seen` is scoped to the policy identity, not the input, so a capture
+edited while its tools ran is not reprocessed under the same version. A new
+policy version has a new identity, so the record re-enters the pending search
+and the earlier decisions stay. Two workers can write equal claims. The decision
+carries the fingerprint and policy that explain each copy, and the resolved
+record does not change. Force and skip rules are not written yet. It does not
+use Trove models, and no runtime package uses it yet.
 
 ## Derivation
 

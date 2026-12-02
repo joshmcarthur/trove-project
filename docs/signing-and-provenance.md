@@ -19,7 +19,8 @@ created a claim. Each claim must carry explicit Trove producer metadata.
 ## Required producer metadata
 
 Set these attributes on every Trove-derived claim, except the
-`trove-output-<tool>` attribute claims described below:
+`trove-output-<tool>`, `trove-decision` and `trove-seen` attribute claims
+described below:
 
 | Attribute | Meaning |
 | --- | --- |
@@ -32,11 +33,23 @@ Set these attributes on every Trove-derived claim, except the
 A tool output claim is one `trove-output-<tool>` attribute on the capture
 permanode, so it cannot carry these attributes. Its provenance is the output
 blob (tool, tool version, input refs, input fingerprint, options). The blob
-records no policy, policy version or model. Until the terminal `trove-decision`
-that lists the output ref exists (#276), those are not recorded. The attribute
-is multi-valued, and the output blob is not signed on its own, so the claim's
-signer is the only attestation. The current output is the one whose blob matches the record's
+records no policy, policy version or model. The attribute is multi-valued, and
+the output blob is not signed on its own, so the claim's signer is the only
+attestation. The current output is the one whose blob matches the record's
 current input fingerprint and the tool's current version.
+
+`trove-decision` and `trove-seen` are also multi-valued attribute claims, so
+they cannot carry per-claim attributes either. The `trove-decision` value is
+canonical JSON that holds the producer metadata: `policy` and `policyVersion`
+(`trove-policy` and `trove-policy-version`), `model` (`trove-model`, null when
+no model ran), `producer` (`agent` when a model ran, otherwise `tool`), the
+tools with their versions (`trove-tool`), the output refs, the input refs and
+fingerprint, the outcome, diagnostics and cost. It is written after the outputs
+it lists. The model is not part of `Policy`; the caller that ran it passes it
+when the decision is written. A `trove-seen` value is the policy identity
+(`<policy>@<version>`), and the decision with the same identity and input
+fingerprint is its provenance. It is written last. A matching decision without
+the marker is finished by writing only the marker.
 
 Tool and model metadata are component identities, not secrets. Use stable,
 human-readable values. Changes to policy behavior require a new policy

@@ -208,3 +208,22 @@ def test_identity_is_the_pending_search_marker():
 def test_invalid_declarations_are_rejected(build, detail):
     with pytest.raises(ValueError, match=detail):
         build()
+
+
+def test_policy_and_tool_identities_are_bounded():
+    with pytest.raises(ValueError, match="at most 64"):
+        Policy("p" * 65, "1", (), lambda _: {})
+    with pytest.raises(ValueError, match="at most 64"):
+        Policy("p", "1" * 65, (), lambda _: {})
+    with pytest.raises(ValueError, match="at most 64"):
+        Tool("t" * 65, "1", "d", NoOptions, _unused)
+    with pytest.raises(ValueError, match="at most 64"):
+        Tool("t", "1" * 65, "d", NoOptions, _unused)
+
+
+def test_policy_catalog_is_bounded():
+    tools = tuple(Tool(f"t{n}", "1", "d", NoOptions, _unused) for n in range(17))
+
+    Policy("p", "1", tools[:16], lambda _: {})
+    with pytest.raises(ValueError, match="more than 16 tools"):
+        Policy("p", "1", tools, lambda _: {})

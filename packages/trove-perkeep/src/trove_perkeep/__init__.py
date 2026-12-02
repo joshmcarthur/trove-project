@@ -15,6 +15,7 @@ from .perkeep_client import (
 from .perkeep_error import PerkeepError
 from .record_context import FingerprintInputs, RecordContext, RecordShapeError
 from .search_watch import SearchWatch
+from .terminal import recover_seen, settle
 from .tool_run import ToolRun, run_tools
 
 __all__ = [
@@ -32,9 +33,11 @@ __all__ = [
     "RecordContext",
     "RecordShapeError",
     "ResponseTooLarge",
+    "recover_seen",
     "redispatch_pending",
     "run_tools",
     "SearchWatch",
+    "settle",
     "Tool",
     "ToolChoice",
     "ToolInput",
