@@ -7,8 +7,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from PIL import Image
-from pydantic import BaseModel
+from PIL import Image, UnidentifiedImageError
 from trove_perkeep import Policy, RecordContext, run_tools
 from trove_tool_colours import EXTRACT_COLOURS, ColourResult, Options
 
@@ -68,18 +67,18 @@ def test_limit_caps_the_colour_count():
 
 
 def test_limit_is_bounded_by_the_options_schema():
-    policy = Policy("p", "1", (EXTRACT_COLOURS,), lambda record: raw)
-    record = object()
-    for limit in (0, 33):
+    def decide(options):
         raw = {
-            "tools": [{"name": "extract_colours", "options": {"limit": limit}}],
-            "reason": "test",
+            "tools": [{"name": "extract_colours", "options": options}],
+            "reason": "t",
         }
+        return Policy("p", "1", (EXTRACT_COLOURS,), lambda record: raw).decide(None)
+
+    for limit in (0, 33):
         with pytest.raises(ValueError, match="limit"):
-            policy.decide(record)
-    raw = {"tools": [{"name": "extract_colours", "options": {"x": 1}}], "reason": "t"}
+            decide({"limit": limit})
     with pytest.raises(ValueError, match="x"):
-        policy.decide(record)
+        decide({"x": 1})
     assert Options.model_json_schema()["properties"]["limit"]["maximum"] == 32
 
 
@@ -179,14 +178,14 @@ def test_sixteen_bit_greyscale_is_rejected():
 
 def test_malformed_input_fails():
     data = _encode(_halves(), "PNG")
-    with pytest.raises(Exception, match="cannot identify|truncated|broken"):
+    with pytest.raises(UnidentifiedImageError):
         _extract(b"not an image")
     with pytest.raises(OSError):
         _extract(data[: len(data) // 2])
 
 
 def test_unlisted_format_is_unidentified():
-    with pytest.raises(Exception, match="cannot identify"):
+    with pytest.raises(UnidentifiedImageError):
         _extract(_encode(_halves(), "BMP"))
 
 
@@ -241,7 +240,7 @@ def test_tool_runs_through_run_tools_and_output_is_deterministic():
     again = RecordContext.load(client, REF)
     (second,) = run_tools(client, again, decision)
     assert second.output_ref == run.output_ref
-    assert isinstance(second.options, BaseModel)
+    assert second.status == "reused"
 
 
 def test_package_imports_only_trove_perkeep_from_trove():
