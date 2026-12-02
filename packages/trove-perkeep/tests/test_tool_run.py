@@ -1,0 +1,292 @@
+import hashlib
+import json
+import threading
+
+import pytest
+from pydantic import BaseModel
+from trove_perkeep import (
+    Decision,
+    PerkeepError,
+    Policy,
+    RecordContext,
+    ResponseTooLarge,
+    Tool,
+    run_tools,
+    tool_run,
+)
+
+REF = "sha224-02cde2564993f77c8771ebd07c2c0835a9b02177cbe99c35c4288176"
+FILE_REF = "sha224-094d1b0ab257bf455ea50f6b7d15d83c320303aee052343aa4541245"
+
+
+class Options(BaseModel):
+    shout: bool = False
+
+
+def _ref(data):
+    return "sha224-" + hashlib.sha224(data).hexdigest()
+
+
+WHOLE_REF = _ref(b"hello world")
+
+
+class Client:
+    """Records every call, in order. Content is ``self.content``."""
+
+    def __init__(self, attrs=None, content=b"hello world"):
+        self.attrs = {"camliContent": [FILE_REF], **(attrs or {})}
+        self.content = content
+        self.calls = []
+        self.blobs = {}
+
+    def describe(self, ref):
+        if ref == REF:
+            return {"camliType": "permanode", "permanode": {"attr": self.attrs}}
+        return {"camliType": "file", "file": {"wholeRef": WHOLE_REF}}
+
+    def fetch_file(self, ref, max_bytes):
+        self.calls.append(("fetch_file", ref, max_bytes))
+        if isinstance(self.content, Exception):
+            raise self.content
+        return self.content
+
+    def upload_blob(self, data):
+        ref = "sha224-" + hashlib.sha224(data).hexdigest()
+        self.blobs[ref] = data
+        self.calls.append(("upload_blob", ref))
+        return ref
+
+    def add_attribute(self, permanode, attribute, value):
+        self.calls.append(("add_attribute", permanode, attribute, value))
+        return "claim"
+
+
+def _count(tool_input):
+    return {"bytes": len(tool_input.content), "shout": tool_input.options.shout}
+
+
+def test_truncated_content_is_never_published():
+    client = Client(content=b"hello wor")
+
+    with pytest.raises(PerkeepError, match="does not match"):
+        _run(client, _tool())
+
+    assert [call[0] for call in client.calls] == ["fetch_file"]
+
+
+def _tool(name="count", run=_count):
+    return Tool(name, "1", "Count bytes.", Options, run)
+
+
+def _decide(*tools, options=None):
+    raw = {
+        "tools": [{"name": tool.name, "options": options or {}} for tool in tools],
+        "reason": "test",
+    }
+    return Policy("p", "1", tools, lambda record: raw)
+
+
+def _run(client, *tools, options=None):
+    record = RecordContext.load(client, REF)
+    decision = _decide(*tools, options=options).decide(record)
+    return record, decision, run_tools(client, record, decision)
+
+
+def test_no_op_decision_makes_no_client_call():
+    client = Client()
+    record = RecordContext.load(client, REF)
+    decision = Decision("p", "1", (), "nothing to do")
+
+    assert run_tools(client, record, decision) == ()
+    assert client.calls == []
+
+
+def test_output_blob_is_uploaded_before_the_claim_refers_to_it():
+    client = Client()
+
+    record, _, (run,) = _run(client, _tool())
+
+    assert run.status == "written" and run.ok
+    assert [call[0] for call in client.calls] == [
+        "fetch_file",
+        "upload_blob",
+        "add_attribute",
+    ]
+    assert client.calls[0] == ("fetch_file", FILE_REF, tool_run.MAX_CONTENT_BYTES)
+    assert client.calls[2] == (
+        "add_attribute",
+        REF,
+        "trove-output-count",
+        run.output_ref,
+    )
+    envelope = json.loads(client.blobs[run.output_ref])
+    assert envelope == {
+        "tool": "count",
+        "toolVersion": "1",
+        "input": {"ref": REF, "fileRef": FILE_REF, "contentRef": WHOLE_REF},
+        "inputFingerprint": record.fingerprint(),
+        "options": {"shout": False},
+        "result": {"bytes": 11, "shout": False},
+    }
+    assert run.input_fingerprint == record.fingerprint()
+
+
+def test_output_bytes_are_canonical_and_repeatable():
+    first, second = Client(), Client()
+
+    (a,) = _run(first, _tool())[2]
+    (b,) = _run(second, _tool())[2]
+
+    assert first.blobs[a.output_ref] == second.blobs[b.output_ref]
+    assert b" " not in first.blobs[a.output_ref]
+
+
+def test_retry_reuses_the_claimed_output_ref():
+    first = Client()
+    (written,) = _run(first, _tool())[2]
+    retry = Client({"trove-output-count": [written.output_ref]}, content=first.content)
+    retry.blobs = dict(first.blobs)
+
+    (again,) = _run(retry, _tool())[2]
+
+    assert (again.status, again.output_ref) == ("reused", written.output_ref)
+    assert not [call for call in retry.calls if call[0] == "add_attribute"]
+
+
+def test_changed_input_writes_a_new_output_ref_and_claim():
+    first = Client()
+    (written,) = _run(first, _tool())[2]
+    changed = Client(
+        {"trove-output-count": [written.output_ref], "title": ["edited"]},
+        content=first.content,
+    )
+
+    (again,) = _run(changed, _tool())[2]
+
+    assert again.status == "written"
+    assert again.output_ref != written.output_ref
+    assert changed.calls[-1][3] == again.output_ref
+
+
+def test_options_reach_the_tool_and_the_output_identity():
+    plain, loud = Client(), Client()
+
+    (a,) = _run(plain, _tool())[2]
+    (b,) = _run(loud, _tool(), options={"shout": True})[2]
+
+    assert json.loads(loud.blobs[b.output_ref])["result"]["shout"] is True
+    assert a.output_ref != b.output_ref
+
+
+def test_tool_exception_fails_without_writes_and_other_tools_still_run():
+    def explode(tool_input):
+        raise RuntimeError("boom " + "x" * 1000)
+
+    client = Client()
+
+    _, _, runs = _run(client, _tool("bad", explode), _tool("good"))
+
+    bad, good = runs
+    assert bad.status == "failed" and not bad.ok and bad.output_ref is None
+    assert bad.error.startswith("RuntimeError: boom") and len(bad.error) <= 200
+    assert good.status == "written"
+    assert [call[2] for call in client.calls if call[0] == "add_attribute"] == [
+        "trove-output-good"
+    ]
+
+
+@pytest.mark.parametrize(
+    "result", [{1, 2}, float("nan"), {"big": "x" * tool_run.MAX_OUTPUT_BYTES}]
+)
+def test_unusable_results_fail_without_writes(result):
+    client = Client()
+
+    (run,) = _run(client, _tool(run=lambda tool_input: result))[2]
+
+    assert run.status == "failed"
+    assert [call[0] for call in client.calls] == ["fetch_file"]
+
+
+def test_system_exit_and_deep_results_fail_without_stopping_other_tools():
+    def quit_(tool_input):
+        raise SystemExit(1)
+
+    deep = []
+    for _ in range(100_000):
+        deep = [deep]
+
+    client = Client()
+
+    _, _, runs = _run(
+        client,
+        _tool("quits", quit_),
+        _tool("deep", lambda tool_input: deep),
+        _tool("good"),
+    )
+
+    assert [run.status for run in runs] == ["failed", "failed", "written"]
+
+
+def test_mutating_options_cannot_change_the_output_identity():
+    def mutate(tool_input):
+        tool_input.options.shout = True
+        return {}
+
+    client = Client()
+
+    (run,) = _run(client, _tool(run=mutate))[2]
+
+    assert json.loads(client.blobs[run.output_ref])["options"] == {"shout": False}
+
+
+def test_overruns_are_capped(monkeypatch):
+    monkeypatch.setattr(tool_run, "TOOL_TIMEOUT", 0.01)
+    monkeypatch.setattr(tool_run, "MAX_ABANDONED_THREADS", 1)
+    monkeypatch.setattr(tool_run, "_abandoned", [])
+    release = threading.Event()
+    client = Client()
+    try:
+        first = _run(client, _tool(run=lambda tool_input: release.wait(5)))[2]
+        second = _run(client, _tool())[2]
+    finally:
+        release.set()
+
+    assert first[0].status == "timeout"
+    assert second[0].status == "failed" and "still overrunning" in second[0].error
+
+
+def test_overrunning_tool_times_out_without_writes(monkeypatch):
+    monkeypatch.setattr(tool_run, "TOOL_TIMEOUT", 0.05)
+    client = Client()
+
+    release = threading.Event()
+
+    def slow(tool_input):
+        release.wait(5)
+
+    try:
+        (run,) = _run(client, _tool(run=slow))[2]
+    finally:
+        release.set()
+
+    assert run.status == "timeout" and "exceeded" in run.error
+    assert [call[0] for call in client.calls] == ["fetch_file"]
+
+
+def test_oversize_content_fails_every_tool_and_runs_none():
+    client = Client(content=ResponseTooLarge("too big"))
+
+    def never(tool_input):
+        raise AssertionError("must not run")
+
+    runs = _run(client, _tool("a", never), _tool("b", never))[2]
+
+    assert [(run.status, run.error) for run in runs] == [("failed", "too big")] * 2
+    assert [call[0] for call in client.calls] == ["fetch_file"]
+
+
+def test_perkeep_errors_propagate_for_retry():
+    client = Client(content=PerkeepError("fetch file", "unavailable"))
+
+    with pytest.raises(PerkeepError):
+        _run(client, _tool())

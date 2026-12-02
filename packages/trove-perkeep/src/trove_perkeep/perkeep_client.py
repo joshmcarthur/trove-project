@@ -25,6 +25,13 @@ class UrlCaptureError(ValueError):
     """A URL fetch succeeded but the outcome cannot be captured directly."""
 
 
+class ResponseTooLarge(ValueError):
+    """A Perkeep response is larger than the caller's byte limit.
+
+    This is not a ``PerkeepError``: retrying cannot make the content smaller.
+    """
+
+
 def is_blob_ref(value: object) -> bool:
     return isinstance(value, str) and _BLOB_REF.fullmatch(value) is not None
 
@@ -230,6 +237,21 @@ class PerkeepClient:
             "fetch blob", self._blob_root + "camli/" + _require_ref(ref)
         )
 
+    def fetch_file(self, file_ref: str, max_bytes: int) -> bytes:
+        """Return a file's whole content, or raise ``ResponseTooLarge``.
+
+        Uses Perkeep's download helper, which also serves files that are
+        stored as several chunks, where ``wholeRef`` is not a blob. At most
+        ``max_bytes + 1`` bytes are read.
+        """
+        if self._download_root is None:
+            raise PerkeepError("fetch file", "discovery has no downloadHelper")
+        return self._request(
+            "fetch file",
+            f"{self._download_root}{_require_ref(file_ref)}/",
+            max_bytes=max_bytes,
+        )
+
     def create_permanode(self) -> str:
         """Create a signed permanode and return its ref."""
         return self.upload_blob(
@@ -323,6 +345,10 @@ class PerkeepClient:
         self._search_root = self._root(config.get("searchRoot"), "searchRoot", path)
         self._sign_handler = self._root(signing.get("signHandler"), "signHandler", path)
         self._signer = signer
+        download = config.get("downloadHelper")
+        self._download_root = (
+            None if download is None else self._root(download, "downloadHelper", path)
+        )
 
     @staticmethod
     def _root(value: object, name: str, path: str) -> str:
@@ -368,12 +394,20 @@ class PerkeepClient:
         path: str,
         data: bytes | None = None,
         headers: dict[str, str] | None = None,
+        max_bytes: int | None = None,
     ) -> bytes:
         request = Request(self._origin + path, data=data, headers=headers or {})
         request.add_unredirected_header("Authorization", self._authorization)
         try:
             with urlopen(request, timeout=self._timeout) as response:
-                return response.read()
+                if max_bytes is None:
+                    return response.read()
+                length = response.headers.get("Content-Length", "")
+                declared = int(length) if length.isascii() and length.isdigit() else 0
+                body = b"" if declared > max_bytes else response.read(max_bytes + 1)
+                if declared > max_bytes or len(body) > max_bytes:
+                    raise ResponseTooLarge(f"{path} is larger than {max_bytes} bytes")
+                return body
         except HTTPError as error:
             raise PerkeepError(
                 operation,
