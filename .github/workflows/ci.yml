@@ -7,7 +7,49 @@ on:
     branches: [main, small-core]
 
 jobs:
-  test:
+  discover-tests:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Discover package test suites
+        id: matrix
+        run: |
+          echo 'matrix<<EOF' >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/ci-test-matrix.py >> "$GITHUB_OUTPUT"
+          echo 'EOF' >> "$GITHUB_OUTPUT"
+
+  test-package:
+    needs: discover-tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.discover-tests.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --frozen --group dev --all-extras
+
+      - name: Install native CI dependencies
+        if: matrix.apt != ''
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.apt }}
+
+      - name: Install Chromium
+        if: matrix.chromium
+        run: uv run --with playwright playwright install --with-deps chromium-headless-shell
+
+      - name: Test ${{ matrix.name }}
+        run: uv run --all-extras --with pytest pytest '${{ matrix.path }}'
+
+  quality:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,32 +62,27 @@ jobs:
       - name: Install
         run: uv sync --frozen --group dev --all-extras
 
-      - name: Install Chromium
-        run: uv run --all-extras playwright install --with-deps chromium-headless-shell
-
       - name: Format
         run: uv run --all-extras ruff format --check .
 
       - name: Lint
         run: uv run --all-extras ruff check .
 
-      - name: Test
-        run: uv run --all-extras pytest
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --frozen --group dev --all-extras
 
       - name: Test wall JavaScript
         run: node --test packages/trove-wall/tests/test_wall.mjs
-
-      - name: Test core in isolation
-        working-directory: packages/trove-core
-        run: uv run --package trove-core --isolated pytest
-
-      - name: Test Perkeep core in isolation
-        working-directory: packages/trove-perkeep
-        run: uv run --package trove-perkeep --isolated --with pytest pytest
-
-      - name: Test colour tool in isolation
-        working-directory: packages/trove-tool-colours
-        run: uv run --package trove-tool-colours --isolated pytest
 
       - name: Test container image
         env:
@@ -61,3 +98,34 @@ jobs:
         env:
           TROVE_TEST_CONTAINER: "1"
         run: uv run --all-extras pytest deploy/perkeep/test_sidecar.py
+
+  ci-status:
+    name: CI status
+    if: ${{ always() }}
+    needs:
+      - discover-tests
+      - test-package
+      - quality
+      - integration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every CI job to pass or skip
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          blocked = {
+              name: details["result"]
+              for name, details in needs.items()
+              if details["result"] not in {"success", "skipped"}
+          }
+          if blocked:
+              for name, result in sorted(blocked.items()):
+                  print(f"{name}: {result}")
+              raise SystemExit(1)
+          print("All CI jobs passed or were skipped")
+          PY
