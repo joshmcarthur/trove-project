@@ -116,6 +116,8 @@ Duplicate work is bounded and accepted:
 - a reconnect delivers still-pending records once more on the new connection;
 - two workers that both observe a record before either writes `trove-seen` both
   dispatch it. The multi-valued marker then resolves to one policy identity;
+- a tool output claimed without a `trove-seen` marker leaves the record pending.
+  A retry reuses the output and writes only the missing marker;
 - `trove-seen` does not invalidate on later input claims. A new policy
   identity reprocesses a record, and an explicit force will (#277).
 

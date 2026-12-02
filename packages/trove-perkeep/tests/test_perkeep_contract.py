@@ -742,3 +742,21 @@ def test_fetch_file_is_bounded_through_the_download_helper(client):
     assert client.fetch_file(captured.file_ref, len(data)) == data
     with pytest.raises(ResponseTooLarge):
         client.fetch_file(captured.file_ref, len(data) - 1)
+
+
+def test_output_without_seen_marker_is_completed_by_writing_only_the_marker(client):
+    policy = _pending_policy(client)
+    ref = client.capture_text("one two three").permanode_ref
+    record = RecordContext.load(client, ref)
+    (first,) = run_tools(client, record, _decide(record))  # then the worker dies
+    assert first.status == "written"
+    assert _pending(client, policy) == [ref]
+
+    (context,) = redispatch_pending(client, policy)
+    (retry,) = run_tools(client, context, _decide(context))
+    client.add_attribute(ref, "trove-seen", policy)
+
+    assert (retry.status, retry.output_ref) == ("reused", first.output_ref)
+    assert _pending(client, policy) == []
+    attrs = RecordContext.load(client, ref).attributes
+    assert attrs["trove-output-text_stats"] == (first.output_ref,)
