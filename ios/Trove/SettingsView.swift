@@ -1,40 +1,69 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @State private var baseURL: String
-    @State private var token: String
+    @State private var origin: String
+    @State private var username: String
+    @State private var password: String
     @State private var saved = false
+    @State private var errorMessage: String?
 
-    init(config: IngestConfig = IngestSettings.config) {
-        _baseURL = State(initialValue: config.baseURL)
-        _token = State(initialValue: config.token)
+    init(config: PerkeepConfig = PerkeepSettings.config) {
+        _origin = State(initialValue: config.origin)
+        _username = State(initialValue: config.username)
+        _password = State(initialValue: config.password)
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://trove.example.ts.net", text: $baseURL)
+                    TextField("https://perkeep.example.ts.net", text: $origin)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    SecureField("write:capture token", text: $token)
+                    TextField("Owner username", text: $username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Owner password", text: $password)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
-                    Text("Ingest")
+                    Text("Perkeep")
                 } footer: {
-                    Text(
-                        "Paste the Trove URL with no trailing slash, then the token from manage.py token create. After that, share a web link, text, photo, video, or file and choose Trove."
-                    )
+                    Text("The password stays in Keychain. Shares go directly to Perkeep.")
                 }
                 Button("Save") {
-                    IngestSettings.save(IngestConfig(baseURL: baseURL, token: token))
-                    saved = true
+                    do {
+                        try PerkeepSettings.save(PerkeepConfig(
+                            origin: origin,
+                            username: username,
+                            password: password
+                        ))
+                        let client = PerkeepClient(config: PerkeepSettings.config)
+                        Task {
+                            do {
+                                _ = try await client.testConnection()
+                                saved = true
+                                errorMessage = nil
+                            } catch {
+                                saved = false
+                                errorMessage = error.localizedDescription
+                            }
+                        }
+                        errorMessage = nil
+                    } catch {
+                        saved = false
+                        errorMessage = error.localizedDescription
+                    }
                 }
-                .disabled(!IngestConfig(baseURL: baseURL, token: token).isReady)
-                if saved {
-                    Text("Saved.")
+                .disabled(!PerkeepConfig(
+                    origin: origin,
+                    username: username,
+                    password: password
+                ).isReady)
+                if saved { Text("Saved.") }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(.red)
                 }
             }
             .navigationTitle("Trove")

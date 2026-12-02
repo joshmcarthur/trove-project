@@ -68,6 +68,11 @@ depends_on:
 That Trove service joins the `private` network and publishes no port. Perkeep
 never depends on Trove, so capture, search and the UI keep working while Trove
 is stopped.
+
+The iOS share extension and `Capture to Trove` App Intent use Perkeep directly.
+Configure the Tailscale HTTPS origin, owner username, and owner password in the
+Trove app. The app keeps the password in the shared device Keychain. It does
+not use `/ingest/`, Trove bearer tokens, or the vivify password.
 Open `http://127.0.0.1:3179/ui/`. The username is `owner`. Show the password
 with:
 

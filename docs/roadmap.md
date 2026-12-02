@@ -7,8 +7,7 @@ else waits until the test says it is worth building.
 
 - Five fact tables with SQLite triggers, the activity API, the query layer,
   a code-type registry, and plugin loading.
-- Scoped bearer tokens and ingest with file metadata. The iOS Shortcut and
-  share extension can submit captures.
+- Scoped bearer tokens and ingest with file metadata.
 - Derive jobs with reconcile and retries. Optional plugins provide palette
   extraction and an agent that fills hand-written types.
 - The wall, command-line status, and a one-command backup.

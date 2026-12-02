@@ -8,16 +8,20 @@
 
 /* Begin PBXBuildFile section */
 		06A1C51C7B08D4DA4005F8F3 /* ShareRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6DB87A57F377B55224051D6 /* ShareRootView.swift */; };
-		086CE006B8750FBB2F719C78 /* IngestClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDA3C7D5C9DAA8DC05A7DDAA /* IngestClientTests.swift */; };
-		1896293900F75789726F758D /* IngestClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 775C614226E5C8AD04C8CC8A /* IngestClient.swift */; };
+		109E394C10600DF2681B3B70 /* PerkeepClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40D8A4058D080F7021470E0D /* PerkeepClient.swift */; };
 		29C1CC33A173A4416ABC948A /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DC2C040FA1E1C6268DB65E1 /* ShareViewController.swift */; };
-		2E35C6BE7192D94B9E4F2782 /* IngestSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCFEB77CF48CE9EFFEDCF7E6 /* IngestSettings.swift */; };
+		394127B13B77DAB7976095CC /* URLCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71069BC7E495A92E3C9A0C6 /* URLCapture.swift */; };
 		48E8A1A32DA9F9B2DF83293F /* Share.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EE4F81E47473972359DEE5CA /* Share.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		4A08CD7B982AF0F163C771AD /* IngestClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 775C614226E5C8AD04C8CC8A /* IngestClient.swift */; };
+		48F1604FF0A4DC05F811ECB1 /* PerkeepSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE5F2783DFC47D3C0AF0C54D /* PerkeepSettings.swift */; };
+		5827AD936F1ABB07A03F75C9 /* PerkeepClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40D8A4058D080F7021470E0D /* PerkeepClient.swift */; };
 		61A5E207616AC023A0C13223 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0AE29012B20C49E541FFC9E /* SettingsView.swift */; };
-		67CB37EADC85F3EF1C6594B2 /* IngestClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 775C614226E5C8AD04C8CC8A /* IngestClient.swift */; };
-		951389F440780FD99A357E81 /* IngestSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCFEB77CF48CE9EFFEDCF7E6 /* IngestSettings.swift */; };
-		E3316D92306CD81E410EB9A3 /* IngestSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCFEB77CF48CE9EFFEDCF7E6 /* IngestSettings.swift */; };
+		70C3C77AA7007F233DFE6871 /* PerkeepClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C73FC78820C79A4FAC33F035 /* PerkeepClientTests.swift */; };
+		810AB0A98D3C11FC2EB263EE /* PerkeepClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40D8A4058D080F7021470E0D /* PerkeepClient.swift */; };
+		9A992F25DB7209856944E90A /* URLCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71069BC7E495A92E3C9A0C6 /* URLCapture.swift */; };
+		A4EA5605C5418C460BA6D5FE /* PerkeepSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE5F2783DFC47D3C0AF0C54D /* PerkeepSettings.swift */; };
+		A9D78810301C49A9F60D141F /* PerkeepSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE5F2783DFC47D3C0AF0C54D /* PerkeepSettings.swift */; };
+		B6F5D49B9AC58CE0BB8FC0E4 /* CaptureToTroveIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 290E383911C615E7F4AF7E87 /* CaptureToTroveIntent.swift */; };
+		E31C851DED7600BCC02DD741 /* URLCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71069BC7E495A92E3C9A0C6 /* URLCapture.swift */; };
 		F65F23DE19D358F5A5A2E1A2 /* TroveApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38C3BA592C3314328698738F /* TroveApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -54,25 +58,28 @@
 
 /* Begin PBXFileReference section */
 		1A2571B93A994E9108BF085C /* Trove.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Trove.entitlements; sourceTree = "<group>"; };
+		290E383911C615E7F4AF7E87 /* CaptureToTroveIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureToTroveIntent.swift; sourceTree = "<group>"; };
 		38C3BA592C3314328698738F /* TroveApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TroveApp.swift; sourceTree = "<group>"; };
 		3C7827DCFFA079BDA902FFD5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		40D8A4058D080F7021470E0D /* PerkeepClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerkeepClient.swift; sourceTree = "<group>"; };
 		441E0032E7BA5EBD0A392852 /* TroveTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TroveTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6DC2C040FA1E1C6268DB65E1 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
-		775C614226E5C8AD04C8CC8A /* IngestClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IngestClient.swift; sourceTree = "<group>"; };
 		9E7F6D572879409FF05AD4C6 /* Share.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Share.entitlements; sourceTree = "<group>"; };
 		B0AE29012B20C49E541FFC9E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
-		BCFEB77CF48CE9EFFEDCF7E6 /* IngestSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IngestSettings.swift; sourceTree = "<group>"; };
 		C6DB87A57F377B55224051D6 /* ShareRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareRootView.swift; sourceTree = "<group>"; };
+		C73FC78820C79A4FAC33F035 /* PerkeepClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerkeepClientTests.swift; sourceTree = "<group>"; };
 		D5A0CB08ED5D36E50A6FA4D8 /* Trove.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Trove.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D645EB2345D8F208529EB297 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		DDA3C7D5C9DAA8DC05A7DDAA /* IngestClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IngestClientTests.swift; sourceTree = "<group>"; };
 		EE4F81E47473972359DEE5CA /* Share.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EE5F2783DFC47D3C0AF0C54D /* PerkeepSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerkeepSettings.swift; sourceTree = "<group>"; };
+		F71069BC7E495A92E3C9A0C6 /* URLCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLCapture.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
 		208742EAC5832F6505162553 /* Trove */ = {
 			isa = PBXGroup;
 			children = (
+				290E383911C615E7F4AF7E87 /* CaptureToTroveIntent.swift */,
 				3C7827DCFFA079BDA902FFD5 /* Info.plist */,
 				B0AE29012B20C49E541FFC9E /* SettingsView.swift */,
 				1A2571B93A994E9108BF085C /* Trove.entitlements */,
@@ -84,7 +91,7 @@
 		27824090DEB92AC8791D84A9 /* TroveTests */ = {
 			isa = PBXGroup;
 			children = (
-				DDA3C7D5C9DAA8DC05A7DDAA /* IngestClientTests.swift */,
+				C73FC78820C79A4FAC33F035 /* PerkeepClientTests.swift */,
 			);
 			path = TroveTests;
 			sourceTree = "<group>";
@@ -124,8 +131,9 @@
 		C698195D2F842825F59C2668 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
-				775C614226E5C8AD04C8CC8A /* IngestClient.swift */,
-				BCFEB77CF48CE9EFFEDCF7E6 /* IngestSettings.swift */,
+				40D8A4058D080F7021470E0D /* PerkeepClient.swift */,
+				EE5F2783DFC47D3C0AF0C54D /* PerkeepSettings.swift */,
+				F71069BC7E495A92E3C9A0C6 /* URLCapture.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -224,9 +232,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1896293900F75789726F758D /* IngestClient.swift in Sources */,
-				086CE006B8750FBB2F719C78 /* IngestClientTests.swift in Sources */,
-				E3316D92306CD81E410EB9A3 /* IngestSettings.swift in Sources */,
+				109E394C10600DF2681B3B70 /* PerkeepClient.swift in Sources */,
+				70C3C77AA7007F233DFE6871 /* PerkeepClientTests.swift in Sources */,
+				A9D78810301C49A9F60D141F /* PerkeepSettings.swift in Sources */,
+				E31C851DED7600BCC02DD741 /* URLCapture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -234,10 +243,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				67CB37EADC85F3EF1C6594B2 /* IngestClient.swift in Sources */,
-				951389F440780FD99A357E81 /* IngestSettings.swift in Sources */,
+				B6F5D49B9AC58CE0BB8FC0E4 /* CaptureToTroveIntent.swift in Sources */,
+				810AB0A98D3C11FC2EB263EE /* PerkeepClient.swift in Sources */,
+				48F1604FF0A4DC05F811ECB1 /* PerkeepSettings.swift in Sources */,
 				61A5E207616AC023A0C13223 /* SettingsView.swift in Sources */,
 				F65F23DE19D358F5A5A2E1A2 /* TroveApp.swift in Sources */,
+				394127B13B77DAB7976095CC /* URLCapture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -245,10 +256,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				4A08CD7B982AF0F163C771AD /* IngestClient.swift in Sources */,
-				2E35C6BE7192D94B9E4F2782 /* IngestSettings.swift in Sources */,
+				5827AD936F1ABB07A03F75C9 /* PerkeepClient.swift in Sources */,
+				A4EA5605C5418C460BA6D5FE /* PerkeepSettings.swift in Sources */,
 				06A1C51C7B08D4DA4005F8F3 /* ShareRootView.swift in Sources */,
 				29C1CC33A173A4416ABC948A /* ShareViewController.swift in Sources */,
+				9A992F25DB7209856944E90A /* URLCapture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
