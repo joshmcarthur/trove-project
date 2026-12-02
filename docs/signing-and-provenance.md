@@ -18,7 +18,8 @@ created a claim. Each claim must carry explicit Trove producer metadata.
 
 ## Required producer metadata
 
-Set these attributes on every Trove-derived claim:
+Set these attributes on every Trove-derived claim, except the
+`trove-output-<tool>` attribute claims described below:
 
 | Attribute | Meaning |
 | --- | --- |
@@ -27,6 +28,15 @@ Set these attributes on every Trove-derived claim:
 | `trove-model` | Model identifier. Required for model-backed agent claims. |
 | `trove-policy` | Stable policy or processing identity. |
 | `trove-policy-version` | Version of the policy or processing rule. |
+
+A tool output claim is one `trove-output-<tool>` attribute on the capture
+permanode, so it cannot carry these attributes. Its provenance is the output
+blob (tool, tool version, input refs, input fingerprint, options). The blob
+records no policy, policy version or model. Until the terminal `trove-decision`
+that lists the output ref exists (#276), those are not recorded. The attribute
+is multi-valued, and the output blob is not signed on its own, so the claim's
+signer is the only attestation. The current output is the one whose blob matches the record's
+current input fingerprint and the tool's current version.
 
 Tool and model metadata are component identities, not secrets. Use stable,
 human-readable values. Changes to policy behavior require a new policy

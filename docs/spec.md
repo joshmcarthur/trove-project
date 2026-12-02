@@ -87,8 +87,20 @@ archive and unfurl. `trove-perkeep` holds the Perkeep protocol client, the
 bounded `RecordContext` that maps a capture permanode and its file, and the
 policy decision boundary. A policy has a name, a version and a catalog of
 declared tools. Trove validates its output into zero or more known tools with
-typed options; zero tools is a valid no-op. It does not use Trove models, and
-no runtime package uses it yet.
+typed options; zero tools is a valid no-op. `run_tools` then runs each chosen
+tool over the record's content, read within 16 MiB through Perkeep's download
+helper. It uploads the result as a canonical JSON blob and adds its ref to the
+record as `trove-output-<tool>`. The blob holds the tool, version, input refs,
+input fingerprint, options and result, so a retry of a deterministic tool
+yields the same ref. A retry fetches the content and runs the tool again, but a
+ref the record already claims is not claimed twice. The content must hash to the
+record's `wholeRef`, so a cut-off download is never published. Content over
+16 MiB fails every chosen tool. After four overrunning tools that are still
+running, no further tool starts. A tool failure, a result over
+1 MiB or a 60 second timeout is returned as state and writes nothing. A tool
+that overruns is not killed, because there are no isolated workers. Terminal
+decision and `trove-seen` claims are not written here. It does not use Trove
+models, and no runtime package uses it yet.
 
 ## Derivation
 

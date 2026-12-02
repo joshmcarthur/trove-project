@@ -29,9 +29,13 @@ class SnapshotOptions(BaseModel):
     taken: datetime.date | None = None
 
 
-COLOURS = Tool("extract_colours", "1", "Dominant colours.", ColourOptions)
-OCR = Tool("ocr", "2", "Text in an image.", NoOptions)
-SNAPSHOT = Tool("page_snapshot", "1", "Render a page.", SnapshotOptions)
+def _unused(tool_input):
+    raise AssertionError("decide must not run a tool")
+
+
+COLOURS = Tool("extract_colours", "1", "Dominant colours.", ColourOptions, _unused)
+OCR = Tool("ocr", "2", "Text in an image.", NoOptions, _unused)
+SNAPSHOT = Tool("page_snapshot", "1", "Render a page.", SnapshotOptions, _unused)
 
 
 class DescribeOnlyClient:
@@ -103,7 +107,7 @@ def test_tool_can_require_strict_options():
         model_config = ConfigDict(strict=True)
         limit: int
 
-    strict = Tool("extract_colours", "1", "Dominant colours.", StrictOptions)
+    strict = Tool("extract_colours", "1", "Dominant colours.", StrictOptions, _unused)
     output = {
         "tools": [{"name": "extract_colours", "options": {"limit": "5"}}],
         "reason": "image",
@@ -191,12 +195,14 @@ def test_identity_is_the_pending_search_marker():
         (lambda: Policy("a@b", "1", (), lambda r: None), "must not contain '@'"),
         (lambda: Policy("p", "1@2", (), lambda r: None), "must not contain '@'"),
         (lambda: Policy("p\nx", "1", (), lambda r: None), "whitespace"),
-        (lambda: Tool("ocr", "1", "x", dict), "pydantic model"),
+        (lambda: Tool("ocr", "1", "x", dict, _unused), "pydantic model"),
         (lambda: Policy("p", "", (), lambda r: None), "version"),
         (lambda: Policy("", "1", (), lambda r: None), "policy name"),
         (lambda: Policy("p", "1", (COLOURS, COLOURS), lambda r: None), "twice"),
-        (lambda: Tool("", "1", "x", NoOptions), "tool name"),
-        (lambda: Tool("ocr", None, "x", NoOptions), "version"),
+        (lambda: Tool("", "1", "x", NoOptions, _unused), "tool name"),
+        (lambda: Tool("ocr", None, "x", NoOptions, _unused), "version"),
+        (lambda: Tool("My Tool", "1", "x", NoOptions, _unused), "tool name"),
+        (lambda: Tool("ocr", "1", "x", NoOptions, None), "callable"),
     ],
 )
 def test_invalid_declarations_are_rejected(build, detail):
