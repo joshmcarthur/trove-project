@@ -229,6 +229,26 @@ def test_policy_catalog_is_bounded():
         Policy("p", "1", tools, lambda _: {})
 
 
+@pytest.mark.parametrize(
+    ("dependencies", "detail"),
+    [
+        (["Pillow"], "dependencies must be a tuple"),
+        ((["Pillow"],), "package names"),
+        (("Pillow", "Pillow"), "twice"),
+    ],
+)
+def test_tool_dependency_declarations_are_validated(dependencies, detail):
+    with pytest.raises(ValueError, match=detail):
+        Tool(
+            "ocr",
+            "1",
+            "OCR.",
+            NoOptions,
+            _unused,
+            dependencies=dependencies,
+        )
+
+
 class _EntryPoint:
     def __init__(self, name, declared=None, error=None):
         self.name = name

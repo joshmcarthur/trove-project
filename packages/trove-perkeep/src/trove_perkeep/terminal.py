@@ -1,7 +1,8 @@
 import json
 import math
+from importlib.metadata import PackageNotFoundError
 
-from .decision import Decision
+from .decision import Decision, dependency_versions
 from .perkeep_client import PerkeepClient
 from .perkeep_error import _DETAIL_LIMIT
 from .record_context import RecordContext
@@ -189,15 +190,7 @@ def _encode(
             "contentRef": record.content_ref,
         },
         "fingerprint": fingerprint,
-        "tools": [
-            {
-                "name": run.tool.name,
-                "version": run.tool.version,
-                "status": run.status,
-                "outputRef": run.output_ref,
-            }
-            for run in runs
-        ],
+        "tools": [_tool_decision(run) for run in runs],
         "diagnostics": [
             {"tool": run.tool.name, "status": run.status, "error": run.error}
             for run in runs
@@ -218,3 +211,21 @@ def _encode(
     if len(encoded.encode()) > MAX_DECISION_BYTES:
         raise ValueError(f"decision exceeds {MAX_DECISION_BYTES} bytes")
     return encoded
+
+
+def _tool_decision(run: ToolRun) -> dict:
+    try:
+        dependencies = dependency_versions(run.tool)
+    except PackageNotFoundError as error:
+        raise ValueError(
+            f"tool {run.tool.name} dependency {error.name} is not installed"
+        ) from error
+    value = {
+        "name": run.tool.name,
+        "version": run.tool.version,
+        "status": run.status,
+        "outputRef": run.output_ref,
+    }
+    if dependencies:
+        value["dependencies"] = dependencies
+    return value

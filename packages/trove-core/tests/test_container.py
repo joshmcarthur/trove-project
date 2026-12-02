@@ -137,15 +137,25 @@ def test_derived_image_discovers_the_colours_tool():
         )
         container_created = True
         _wait_container(container)
+        fixture = root / "tests/fixtures/tiny.heic"
+        _docker("cp", str(fixture), f"{container}:/tmp/tiny.heic")
         _docker(
             "exec",
             container,
             "python",
             "-c",
+            "from importlib.metadata import version; "
+            "from pathlib import Path; "
             "import PIL, pillow_heif, pwd; "
-            "from trove_perkeep import discover_tools; "
+            "from trove_perkeep import discover_tools, ToolInput; "
+            "from trove_tool_colours import EXTRACT_COLOURS, Options; "
             "assert pwd.getpwuid(__import__('os').getuid()).pw_name == 'trove'; "
-            "assert [tool.name for tool in discover_tools()] == ['extract_colours']",
+            "assert [tool.name for tool in discover_tools()] == ['extract_colours']; "
+            "assert version('Pillow') == '13.0.0'; "
+            "assert version('pillow-heif') == '1.9.0'; "
+            "result = EXTRACT_COLOURS.run("
+            "ToolInput(None, Options(), Path('/tmp/tiny.heic').read_bytes())); "
+            "assert result['width'] > 0 and result['colours']",
         )
     finally:
         if container_created:

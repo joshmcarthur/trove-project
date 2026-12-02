@@ -363,6 +363,34 @@ def test_invalid_model_or_cost_is_rejected_before_any_claim(bad):
     assert client.claims() == []
 
 
+def test_terminal_claim_publishes_declared_dependency_versions(monkeypatch):
+    from trove_perkeep import decision
+
+    monkeypatch.setattr(decision, "version", lambda name: "13.0.0")
+    tool = Tool(
+        "count",
+        "1",
+        "Count bytes.",
+        NoOptions,
+        _ok,
+        dependencies=("Pillow",),
+    )
+    client = Client()
+    record, decision, runs, outcome = _flow(client, tool)
+
+    assert outcome == "success"
+    (value,) = _decisions(client)
+    assert value["tools"] == [
+        {
+            "name": "count",
+            "version": "1",
+            "status": "written",
+            "outputRef": runs[0].output_ref,
+            "dependencies": {"Pillow": "13.0.0"},
+        }
+    ]
+
+
 def test_runs_from_another_input_or_decision_are_rejected():
     client = Client()
     record = RecordContext.load(client, REF)

@@ -154,9 +154,8 @@ ARG TROVE_CORE_IMAGE=trove-core:local
 FROM ${TROVE_CORE_IMAGE}
 
 USER root
-COPY packages/trove-tool-colours /tmp/trove-tool-colours
-RUN uv pip install --python /app/.venv/bin/python /tmp/trove-tool-colours \
-    && rm -rf /tmp/trove-tool-colours
+WORKDIR /app
+RUN uv sync --frozen --no-dev --package trove-tool-colours
 
 USER trove
 WORKDIR /var/lib/trove
@@ -166,6 +165,9 @@ A tool package declares its `Tool` object under the `trove.tools` Python
 package-entry-point group. The entry-point name must match the `Tool.name`.
 The runtime loads and validates this catalog without selecting or running tools
 automatically. Policies may use the discovered catalog later.
+Tool declarations may name installed dependency distributions. Output blobs
+and terminal `trove-decision` claims include resolved installed versions for
+those dependencies.
 
 Pin the core image by digest and install derived dependencies from a locked
 environment. Derived files and native dependencies must remain in the image;

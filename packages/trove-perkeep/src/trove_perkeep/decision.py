@@ -1,7 +1,7 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from importlib.metadata import entry_points
+from importlib.metadata import PackageNotFoundError, entry_points, version
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -15,6 +15,7 @@ class DecisionError(ValueError):
 
 
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9_]*")
+_DEPENDENCY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 MAX_TOOLS = 16
 MAX_IDENTITY_CHARS = 64
 
@@ -52,6 +53,7 @@ class Tool:
     description: str
     options: type[BaseModel]
     run: Callable[[ToolInput], object]
+    dependencies: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require_text("tool name", self.name)
@@ -67,6 +69,21 @@ class Tool:
             raise ValueError(f"tool {self.name} options must be a pydantic model")
         if not callable(self.run):
             raise ValueError(f"tool {self.name} run must be callable")
+        if not isinstance(self.dependencies, tuple):
+            raise ValueError(f"tool {self.name} dependencies must be a tuple")
+        names = []
+        for dependency in self.dependencies:
+            if not isinstance(dependency, str) or not _DEPENDENCY_NAME.fullmatch(
+                dependency
+            ):
+                raise ValueError(
+                    f"tool {self.name} dependency names must use package names"
+                )
+            if dependency in names:
+                raise ValueError(
+                    f"tool {self.name} declares dependency {dependency!r} twice"
+                )
+            names.append(dependency)
 
 
 @dataclass(frozen=True)
@@ -218,6 +235,17 @@ def discover_tools(group: str = "trove.tools") -> tuple[Tool, ...]:
         names.add(declared.name)
         tools.append(declared)
     return tuple(tools)
+
+
+def dependency_versions(tool: Tool) -> dict[str, str]:
+    """Resolve exact installed versions for a tool's declared distributions."""
+    versions = {}
+    for dependency in tool.dependencies:
+        try:
+            versions[dependency] = version(dependency)
+        except PackageNotFoundError as error:
+            raise PackageNotFoundError(dependency) from error
+    return versions
 
 
 def _require_short(label: str, value: str) -> None:
