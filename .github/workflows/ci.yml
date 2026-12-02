@@ -98,3 +98,34 @@ jobs:
         env:
           TROVE_TEST_CONTAINER: "1"
         run: uv run --all-extras pytest deploy/perkeep/test_sidecar.py
+
+  ci-status:
+    name: CI status
+    if: ${{ always() }}
+    needs:
+      - discover-tests
+      - test-package
+      - quality
+      - integration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every CI job to pass or skip
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          blocked = {
+              name: details["result"]
+              for name, details in needs.items()
+              if details["result"] not in {"success", "skipped"}
+          }
+          if blocked:
+              for name, result in sorted(blocked.items()):
+                  print(f"{name}: {result}")
+              raise SystemExit(1)
+          print("All CI jobs passed or were skipped")
+          PY
