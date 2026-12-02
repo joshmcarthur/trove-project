@@ -1,0 +1,186 @@
+import json
+import math
+
+from .decision import Decision
+from .perkeep_client import PerkeepClient
+from .perkeep_error import _DETAIL_LIMIT
+from .record_context import RecordContext
+from .tool_run import ToolRun
+
+# Policy and tool limits keep a decision near 11 KiB at worst. This only guards
+# a value that cannot occur, and it is checked before any claim is written.
+MAX_DECISION_BYTES = 32 * 1024
+
+
+def recover_seen(
+    client: PerkeepClient, record: RecordContext, policy_identity: str
+) -> bool:
+    """Finish a record whose terminal decision is already published.
+
+    Returns ``True`` when ``record`` carries a ``trove-decision`` for
+    ``policy_identity`` and this exact input fingerprint, and then writes only
+    the ``trove-seen`` marker if it is missing. It never fetches content or runs
+    a policy or tool, so a caller should call it first, before ``decide``:
+    ``RecordContext.load``, ``recover_seen``, stop if ``True``, then ``decide``,
+    ``run_tools`` and ``settle``. ``record`` must be freshly loaded.
+    """
+    if not _has_decision(record, policy_identity, record.fingerprint()):
+        return False
+    _mark_seen(client, record, policy_identity)
+    return True
+
+
+def settle(
+    client: PerkeepClient,
+    record: RecordContext,
+    decision: Decision,
+    runs: tuple[ToolRun, ...],
+    *,
+    model: str | None = None,
+    cost: float | None = None,
+) -> str | None:
+    """Publish the terminal ``trove-decision``, then ``trove-seen``.
+
+    Returns the outcome: ``no-op`` (no tools), ``success`` (every tool wrote or
+    reused its output) or ``failed`` (a tool failed or timed out; both are
+    permanent for this input and tool version, and the decision lists each
+    error). Returns ``None`` and writes nothing when a run is ``deferred``. The
+    record then stays pending, and no claim means no watch wake-up, so it
+    returns on the next resync or ``redispatch_pending``.
+
+    Both claims are multi-valued ``add-attribute`` claims, so a new policy
+    version keeps earlier decision history and re-enters the pending search.
+    If ``record`` already carries a matching decision (a retry after a lost
+    response), only the missing marker is written. Two workers may still both
+    write a decision. The value holds the fingerprint and policy, which explains
+    each copy, and resolved state does not change.
+
+    ``model`` and ``cost`` are not part of ``Policy``. The caller that ran a
+    model passes them here, and they appear only in the decision value, never
+    in the deterministic output blobs. A value cannot carry per-claim
+    ``trove-*`` attributes, so the decision JSON is the producer metadata.
+
+    ``trove-seen`` is scoped to the policy identity, not the input. A capture
+    edited while its tools ran is not reprocessed under the same policy version;
+    a new version or an explicit force (#277) does that.
+
+    ``ValueError`` means the runs do not belong to this record and decision.
+    Reload the record and decide again. ``PerkeepError`` propagates; the caller
+    retries with a freshly loaded record.
+    """
+    fingerprint = record.fingerprint()
+    _check(decision, runs, fingerprint)
+    if any(run.status == "deferred" for run in runs):
+        return None
+    outcome = _outcome(decision, runs)
+    identity = decision.identity
+    if not _has_decision(record, identity, fingerprint):
+        value = _encode(record, decision, runs, outcome, fingerprint, model, cost)
+        client.add_attribute(record.ref, "trove-decision", value)
+    _mark_seen(client, record, identity)
+    return outcome
+
+
+def _check(decision: Decision, runs: tuple[ToolRun, ...], fingerprint: str) -> None:
+    if len(runs) != len(decision.tools):
+        raise ValueError("runs do not match the tools the decision chose")
+    for choice, run in zip(decision.tools, runs, strict=True):
+        if run.tool is not choice.tool or run.options is not choice.options:
+            raise ValueError("runs do not match the tools the decision chose")
+        if run.input_fingerprint != fingerprint:
+            raise ValueError(f"tool {run.tool.name} ran on a different input")
+
+
+def _outcome(decision: Decision, runs: tuple[ToolRun, ...]) -> str:
+    if decision.no_op:
+        return "no-op"
+    return "success" if all(run.ok for run in runs) else "failed"
+
+
+def _has_decision(record: RecordContext, identity: str, fingerprint: str) -> bool:
+    for value in record.attributes.get("trove-decision", ()):
+        try:
+            parsed = json.loads(value)
+        except (ValueError, RecursionError):
+            continue
+        if (
+            isinstance(parsed, dict)
+            and _identity(parsed.get("policy"), parsed.get("policyVersion")) == identity
+            and parsed.get("fingerprint") == fingerprint
+        ):
+            return True
+    return False
+
+
+def _identity(policy: object, version: object) -> str | None:
+    if isinstance(policy, str) and isinstance(version, str):
+        return f"{policy}@{version}"
+    return None
+
+
+def _mark_seen(client: PerkeepClient, record: RecordContext, identity: str) -> None:
+    if identity not in record.attributes.get("trove-seen", ()):
+        client.add_attribute(record.ref, "trove-seen", identity)
+
+
+def _encode(
+    record: RecordContext,
+    decision: Decision,
+    runs: tuple[ToolRun, ...],
+    outcome: str,
+    fingerprint: str,
+    model: str | None,
+    cost: float | None,
+) -> str:
+    if model is not None and (not isinstance(model, str) or not model):
+        raise ValueError("model must be a non-empty string or None")
+    if cost is not None and (
+        isinstance(cost, bool)
+        or not isinstance(cost, int | float)
+        or not math.isfinite(cost)
+        or cost < 0
+    ):
+        raise ValueError("cost must be a finite non-negative number or None")
+    value = {
+        "v": 1,
+        "policy": decision.policy,
+        "policyVersion": decision.policy_version,
+        "producer": "agent" if model else "tool",
+        "model": model[:_DETAIL_LIMIT] if model else None,
+        "reason": decision.reason[:_DETAIL_LIMIT],
+        "outcome": outcome,
+        "input": {
+            "ref": record.ref,
+            "fileRef": record.file_ref,
+            "contentRef": record.content_ref,
+        },
+        "fingerprint": fingerprint,
+        "tools": [
+            {
+                "name": run.tool.name,
+                "version": run.tool.version,
+                "status": run.status,
+                "outputRef": run.output_ref,
+            }
+            for run in runs
+        ],
+        "diagnostics": [
+            {"tool": run.tool.name, "status": run.status, "error": run.error}
+            for run in runs
+            if not run.ok
+        ],
+        "cost": cost,
+    }
+    try:
+        encoded = json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"decision is not JSON: {error}") from error
+    if len(encoded.encode()) > MAX_DECISION_BYTES:
+        raise ValueError(f"decision exceeds {MAX_DECISION_BYTES} bytes")
+    return encoded

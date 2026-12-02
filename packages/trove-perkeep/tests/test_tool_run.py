@@ -252,7 +252,7 @@ def test_overruns_are_capped(monkeypatch):
         release.set()
 
     assert first[0].status == "timeout"
-    assert second[0].status == "failed" and "still overrunning" in second[0].error
+    assert second[0].status == "deferred" and "still overrunning" in second[0].error
 
 
 def test_overrunning_tool_times_out_without_writes(monkeypatch):

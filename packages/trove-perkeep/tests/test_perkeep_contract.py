@@ -28,8 +28,10 @@ from trove_perkeep import (
     Tool,
     pending_query,
     pending_refs,
+    recover_seen,
     redispatch_pending,
     run_tools,
+    settle,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -400,7 +402,7 @@ def _receive_until(pending, ref: str, timeout: float = 20.0):
 
 def test_quiet_watch_does_not_redeliver_pending_records(client):
     policy = _pending_policy(client)
-    captured = client.capture_text("quiet")
+    captured = client.capture(b"quiet", mime_type="text/plain", file_name="quiet.txt")
 
     with closing(PendingSearchWatch(client, policy)) as pending:
         assert [c.ref for c in pending.start()] == [captured.permanode_ref]
@@ -420,7 +422,12 @@ def test_new_capture_is_delivered_by_wake_up_and_recovered_by_search(client):
 
     with closing(PendingSearchWatch(client, policy)) as pending:
         assert pending.start() == []
-        captured = client.capture_text("fresh capture", title="Fresh")
+        captured = client.capture(
+            b"fresh capture",
+            mime_type="text/plain",
+            file_name="fresh.txt",
+            attrs={"title": "Fresh"},
+        )
         delivered = _receive_until(pending, captured.permanode_ref)
 
     assert [c.ref for c in delivered] == [captured.permanode_ref]
@@ -431,7 +438,9 @@ def test_new_capture_is_delivered_by_wake_up_and_recovered_by_search(client):
 
 
 def test_old_record_updated_later_is_delivered_and_seen_is_not_invalidated(client):
-    old = client.capture_text("old", title="Old").permanode_ref
+    old = client.capture(
+        b"old", mime_type="text/plain", file_name="old.txt", attrs={"title": "Old"}
+    ).permanode_ref
     client.set_attribute(old, "trove-consider", "false")
     policy = _pending_policy(client)
     assert old not in _pending(client, policy)
@@ -479,7 +488,9 @@ def test_backdated_claims_use_no_time_window(client):
 
 def test_late_duplicate_seen_marker_leaves_resolved_state_unchanged(client):
     policy = _pending_policy(client)
-    record = client.capture_text("late").permanode_ref
+    record = client.capture(
+        b"late", mime_type="text/plain", file_name="late.txt"
+    ).permanode_ref
     assert _pending(client, policy) == [record]
 
     client.add_attribute(record, "trove-seen", policy)  # fast worker
@@ -495,9 +506,13 @@ def test_wake_up_delivers_only_new_records_and_reconnect_redelivers_once(client)
 
     with closing(PendingSearchWatch(client, policy)) as pending:
         pending.start()
-        first = client.capture_text("first").permanode_ref
+        first = client.capture(
+            b"first", mime_type="text/plain", file_name="first.txt"
+        ).permanode_ref
         assert [c.ref for c in _receive_until(pending, first)] == [first]
-        second = client.capture_text("second").permanode_ref
+        second = client.capture(
+            b"second", mime_type="text/plain", file_name="second.txt"
+        ).permanode_ref
         # The next snapshot holds both records. Only the new one is delivered.
         assert [c.ref for c in _receive_until(pending, second)] == [second]
 
@@ -511,12 +526,18 @@ def test_wake_up_delivers_only_new_records_and_reconnect_redelivers_once(client)
 
 def test_disconnect_misses_nothing_because_resync_uses_full_search(client):
     policy = _pending_policy(client)
-    before = client.capture_text("before").permanode_ref
+    before = client.capture(
+        b"before", mime_type="text/plain", file_name="before.txt"
+    ).permanode_ref
 
     with closing(PendingSearchWatch(client, policy)) as pending:
         assert [c.ref for c in pending.start()] == [before]
         pending._watch.close()  # drop the socket, as a network failure would
-        missed = client.capture_text("while disconnected").permanode_ref
+        missed = client.capture(
+            b"while disconnected",
+            mime_type="text/plain",
+            file_name="disconnected.txt",
+        ).permanode_ref
 
         # The closed connection is detected, so receive reconnects and resyncs.
         delivered = {c.ref for c in pending.receive(timeout=10)}
@@ -527,7 +548,14 @@ def test_disconnect_misses_nothing_because_resync_uses_full_search(client):
 
 def test_offline_capture_is_recovered_by_redispatch(client):
     policy = _pending_policy(client)
-    offline = [client.capture_text(f"offline {n}").permanode_ref for n in range(3)]
+    offline = [
+        client.capture(
+            f"offline {n}".encode(),
+            mime_type="text/plain",
+            file_name=f"offline-{n}.txt",
+        ).permanode_ref
+        for n in range(3)
+    ]
 
     contexts = list(redispatch_pending(client, policy))
 
@@ -540,7 +568,14 @@ def test_offline_capture_is_recovered_by_redispatch(client):
 
 def test_pagination_is_complete_only_through_every_page(client):
     policy = _pending_policy(client)
-    created = [client.capture_text(f"page {n}").permanode_ref for n in range(7)]
+    created = [
+        client.capture(
+            f"page {n}".encode(),
+            mime_type="text/plain",
+            file_name=f"page-{n}.txt",
+        ).permanode_ref
+        for n in range(7)
+    ]
 
     pages = list(client.search_pages(pending_query(policy, 3)))
     raw = _refs(pages)
@@ -561,11 +596,22 @@ def test_pagination_is_complete_only_through_every_page(client):
 
 def test_record_made_pending_during_a_pass_is_found_by_the_next_pass(client):
     policy = _pending_policy(client)
-    created = [client.capture_text(f"pass {n}").permanode_ref for n in range(5)]
+    created = [
+        client.capture(
+            f"pass {n}".encode(),
+            mime_type="text/plain",
+            file_name=f"pass-{n}.txt",
+        ).permanode_ref
+        for n in range(5)
+    ]
 
     pages = client.search_pages(pending_query(policy, 2))
     first_page = _refs([next(pages)])
-    late = client.capture_text("made pending mid-pass").permanode_ref
+    late = client.capture(
+        b"made pending mid-pass",
+        mime_type="text/plain",
+        file_name="late-pass.txt",
+    ).permanode_ref
     raw = first_page + _refs(pages)
 
     # The in-flight pass may or may not include the late record. It never
@@ -577,7 +623,14 @@ def test_record_made_pending_during_a_pass_is_found_by_the_next_pass(client):
 
 def test_backdated_record_is_found_by_a_limited_paginated_pass(client):
     policy = _pending_policy(client)
-    recent = [client.capture_text(f"recent {n}").permanode_ref for n in range(4)]
+    recent = [
+        client.capture(
+            f"recent {n}".encode(),
+            mime_type="text/plain",
+            file_name=f"recent-{n}.txt",
+        ).permanode_ref
+        for n in range(4)
+    ]
     old = client.create_permanode()
     _claim_at(
         client,
@@ -594,7 +647,9 @@ def test_backdated_record_is_found_by_a_limited_paginated_pass(client):
 
 def test_two_workers_may_both_dispatch_and_converge_on_one_marker(sidecar, client):
     policy = _pending_policy(client)
-    record = client.capture_text("shared").permanode_ref
+    record = client.capture(
+        b"shared", mime_type="text/plain", file_name="shared.txt"
+    ).permanode_ref
     clients = [
         client,
         PerkeepClient(sidecar.origin, "owner", sidecar.password, timeout=10),
@@ -626,7 +681,9 @@ def test_policy_versions_use_distinct_exact_markers(client):
     v1, v2, v10 = (f"{label}@{version}" for version in ("1", "2", "10"))
     for policy in (v1, v2, v10):
         _mark_older_seen(client, policy)
-    record = client.capture_text("versions").permanode_ref
+    record = client.capture(
+        b"versions", mime_type="text/plain", file_name="versions.txt"
+    ).permanode_ref
 
     client.add_attribute(record, "trove-seen", v1)
 
@@ -763,11 +820,148 @@ def test_fetch_file_is_bounded_through_the_download_helper(client):
         client.fetch_file(captured.file_ref, len(data) - 1)
 
 
+def _settle_flow(client, ref, policy_name, version, model=None):
+    """Load, decide, run and settle one record, as a worker would."""
+    record = RecordContext.load(client, ref)
+    raw = {"tools": [{"name": "text_stats", "options": {}}], "reason": "contract"}
+    policy = Policy(policy_name, version, (TEXT_STATS,), lambda _: raw)
+    decision = policy.decide(record)
+    runs = run_tools(client, record, decision)
+    return settle(client, record, decision, runs, model=model)
+
+
+def _decision_values(client, ref) -> list[dict]:
+    attrs = RecordContext.load(client, ref).attributes
+    return [json.loads(value) for value in attrs["trove-decision"]]
+
+
+def test_terminal_decision_then_seen_drops_the_record_from_pending(client):
+    name = "settle-" + secrets.token_hex(4)
+    ref = client.capture(
+        b"one two three",
+        mime_type="text/plain",
+        file_name="settle.txt",
+        attrs={"title": "Settle"},
+    ).permanode_ref
+    assert ref in _pending(client, f"{name}@1")
+
+    assert _settle_flow(client, ref, name, "1", model="contract-model") == "success"
+
+    assert ref not in _pending(client, f"{name}@1")
+    record = RecordContext.load(client, ref)
+    assert record.attributes["trove-seen"] == (f"{name}@1",)
+    (decision,) = _decision_values(client, ref)
+    assert decision["outcome"] == "success" and decision["model"] == "contract-model"
+    assert (
+        decision["policy"] == name and decision["fingerprint"] == record.fingerprint()
+    )
+    (tool,) = decision["tools"]
+    assert tool["outputRef"] == record.attributes["trove-output-text_stats"][0]
+    assert RecordContext.load(client, ref).fingerprint() == record.fingerprint()
+
+
+def test_terminal_without_seen_recovers_by_writing_only_the_marker(client):
+    name = "recover-" + secrets.token_hex(4)
+    identity = f"{name}@1"
+    twin = client.capture(
+        b"alpha beta",
+        mime_type="text/plain",
+        file_name="recover.txt",
+        attrs={"title": "Recover"},
+    ).permanode_ref
+    twin_record = RecordContext.load(client, twin)
+    run_policy = Policy(
+        name,
+        "1",
+        (TEXT_STATS,),
+        lambda _: {"tools": [{"name": "text_stats", "options": {}}], "reason": "c"},
+    )
+    decision = run_policy.decide(twin_record)
+    runs = run_tools(client, twin_record, decision)
+
+    class SeenFails:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def add_attribute(self, permanode, attribute, value):
+            if attribute == "trove-seen":
+                raise PerkeepError("claim", "crash before seen")
+            return self.inner.add_attribute(permanode, attribute, value)
+
+    with pytest.raises(PerkeepError):
+        settle(SeenFails(client), twin_record, decision, runs)
+
+    assert twin in _pending(client, identity)
+    reloaded = RecordContext.load(client, twin)
+    assert len(reloaded.attributes["trove-decision"]) == 1
+    assert "trove-seen" not in reloaded.attributes
+
+    assert recover_seen(client, reloaded, identity) is True
+
+    after = RecordContext.load(client, twin)
+    assert len(after.attributes["trove-decision"]) == 1
+    assert after.attributes["trove-seen"] == (identity,)
+    assert twin not in _pending(client, identity)
+    assert len(after.attributes["trove-output-text_stats"]) == 1
+
+
+def test_new_policy_version_keeps_history_and_reenters_pending(client):
+    name = "version-" + secrets.token_hex(4)
+    ref = client.capture(
+        b"x y z",
+        mime_type="text/plain",
+        file_name="version.txt",
+        attrs={"title": "Version"},
+    ).permanode_ref
+    _settle_flow(client, ref, name, "1")
+    assert ref not in _pending(client, f"{name}@1")
+    assert ref in _pending(client, f"{name}@2")
+
+    _settle_flow(client, ref, name, "2")
+
+    assert ref not in _pending(client, f"{name}@2")
+    attrs = RecordContext.load(client, ref).attributes
+    assert sorted(attrs["trove-seen"]) == [f"{name}@1", f"{name}@2"]
+    assert sorted(d["policyVersion"] for d in _decision_values(client, ref)) == [
+        "1",
+        "2",
+    ]
+    assert len(attrs["trove-output-text_stats"]) == 1
+
+
+def test_duplicate_settlement_keeps_resolved_state_and_provenance(client):
+    name = "dup-" + secrets.token_hex(4)
+    identity = f"{name}@1"
+    ref = client.capture(
+        b"same same",
+        mime_type="text/plain",
+        file_name="duplicate.txt",
+        attrs={"title": "Duplicate"},
+    ).permanode_ref
+    first = RecordContext.load(client, ref)
+    second = RecordContext.load(client, ref)
+    raw = {"tools": [{"name": "text_stats", "options": {}}], "reason": "c"}
+    policy = Policy(name, "1", (TEXT_STATS,), lambda _: raw)
+    for record in (first, second):
+        decision = policy.decide(record)
+        settle(client, record, decision, run_tools(client, record, decision))
+
+    assert ref not in _pending(client, identity)
+    after = RecordContext.load(client, ref)
+    assert set(after.attributes["trove-seen"]) == {identity}
+    assert len(after.attributes["trove-output-text_stats"]) >= 1
+    for value in _decision_values(client, ref):
+        assert value["fingerprint"] == after.fingerprint()
+        assert (value["policy"], value["policyVersion"]) == (name, "1")
+
+
 def test_output_without_seen_marker_is_completed_by_writing_only_the_marker(client):
     policy = _pending_policy(client)
-    ref = client.capture_text("one two three").permanode_ref
+    ref = client.capture(
+        b"one two three", mime_type="text/plain", file_name="settle.txt"
+    ).permanode_ref
     record = RecordContext.load(client, ref)
-    (first,) = run_tools(client, record, _decide(record))  # then the worker dies
+    (first,) = run_tools(client, record, _decide(record))
     assert first.status == "written"
     assert _pending(client, policy) == [ref]
 

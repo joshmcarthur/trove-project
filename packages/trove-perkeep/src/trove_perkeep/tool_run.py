@@ -16,7 +16,7 @@ MAX_OUTPUT_BYTES = 1024 * 1024
 TOOL_TIMEOUT = 60.0
 MAX_ABANDONED_THREADS = 4
 
-Status = Literal["written", "reused", "failed", "timeout"]
+Status = Literal["written", "reused", "failed", "timeout", "deferred"]
 
 
 @dataclass(frozen=True)
@@ -25,10 +25,10 @@ class ToolRun:
 
     ``written`` published a new output claim. ``reused`` found the same output
     ref already claimed on the record. ``failed`` and ``timeout`` wrote
-    nothing; ``error`` says why. ``failed`` is not always permanent: it also
-    reports oversize content and the abandoned-thread cap, so a caller must not
-    treat it as terminal without reading ``error``. Terminal state belongs to
-    the caller: no decision or seen claim is written here.
+    nothing and are permanent for this input and tool version; ``error`` says
+    why. ``deferred`` wrote nothing and is not permanent: the tool never
+    started because earlier tools are still overrunning. Terminal state belongs
+    to ``settle``: no decision or seen claim is written here.
     """
 
     tool: Tool
@@ -159,7 +159,7 @@ def _execute(tool: Tool, tool_input: ToolInput) -> object:
         overrunning = len(_abandoned)
     if overrunning >= MAX_ABANDONED_THREADS:
         raise _ToolFailure(
-            "failed", f"{overrunning} earlier tool runs are still overrunning"
+            "deferred", f"{overrunning} earlier tool runs are still overrunning"
         )
     outcome: list[tuple[bool, object]] = []
 

@@ -14,6 +14,8 @@ class DecisionError(ValueError):
 
 
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9_]*")
+MAX_TOOLS = 16
+MAX_IDENTITY_CHARS = 64
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,8 @@ class Tool:
                 "and underscores, starting with a letter"
             )
         _require_text(f"tool {self.name} version", self.version)
+        _require_short("tool name", self.name)
+        _require_short(f"tool {self.name} version", self.version)
         if not (isinstance(self.options, type) and issubclass(self.options, BaseModel)):
             raise ValueError(f"tool {self.name} options must be a pydantic model")
         if not callable(self.run):
@@ -109,6 +113,12 @@ class Policy:
                 raise ValueError(
                     f"policy {label} {value!r} must not contain '@' or whitespace"
                 )
+        _require_short(f"policy {self.name} name", self.name)
+        _require_short(f"policy {self.name} version", self.version)
+        if len(self.tools) > MAX_TOOLS:
+            raise ValueError(
+                f"policy {self.identity} declares more than {MAX_TOOLS} tools"
+            )
         names = [tool.name for tool in self.tools]
         if len(set(names)) != len(names):
             raise ValueError(f"policy {self.identity} declares a tool twice")
@@ -177,6 +187,12 @@ def _summary(error: ValidationError) -> str:
 
 def _identity(name: str, version: str) -> str:
     return f"{name}@{version}"
+
+
+def _require_short(label: str, value: str) -> None:
+    """Bound identities so a terminal decision claim has a bounded size."""
+    if len(value) > MAX_IDENTITY_CHARS:
+        raise ValueError(f"{label} must be at most {MAX_IDENTITY_CHARS} characters")
 
 
 def _require_text(label: str, value: object) -> None:
