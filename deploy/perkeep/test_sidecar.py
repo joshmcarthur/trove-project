@@ -155,8 +155,15 @@ def test_default_config_publishes_loopback_only():
         name: [port["host_ip"] for port in service.get("ports") or []]
         for name, service in services.items()
     }
-    assert published == {"perkeep": [], "proxy": ["127.0.0.1"]}
+    assert published == {
+        "perkeep": [],
+        "proxy": ["127.0.0.1"],
+        "trove": [],
+    }
     assert set(services["perkeep"]["networks"]) == {"private"}
+    assert set(services["trove"]["networks"]) == {"private"}
+    assert services["trove"]["volumes"][0]["source"] == "perkeep-data"
+    assert services["trove"]["volumes"][0]["read_only"] is True
     assert config["networks"]["private"]["internal"] is True
 
 
@@ -170,10 +177,28 @@ def _sign(sidecar, discovery, claim):
     return sidecar.upload(discovery["blobRoot"], signed)
 
 
-def test_perkeep_serves_root_origin_through_proxy_without_trove(sidecar):
+def test_perkeep_and_trove_serves_root_origin_through_proxy(sidecar):
     config = "/?camli.mode=config"
     ws_path = "/my-search/camli/search/ws"
     sign_path = "/sighelper/camli/sig/sign"
+
+    assert sidecar.compose("exec", "-T", "trove", "whoami") == "trove"
+    sidecar.compose(
+        "exec",
+        "-T",
+        "trove",
+        "test",
+        "-r",
+        "/var/lib/perkeep/.config/perkeep/owner-password",
+    )
+    sidecar.compose(
+        "exec",
+        "-T",
+        "trove",
+        "test",
+        "-f",
+        "/tmp/trove-perkeep-ready",
+    )
 
     # Probe before reading discovery: the proxy must not add credentials.
     for path in (config, "/ui/", "/my-search/camli/search/query"):

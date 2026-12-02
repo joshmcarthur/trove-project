@@ -72,6 +72,10 @@ def _environment(argv: list[str] | None = None) -> argparse.Namespace:
         default=os.environ.get("TROVE_PERKEEP_PASSWORD"),
     )
     parser.add_argument(
+        "--password-file",
+        default=os.environ.get("TROVE_PERKEEP_PASSWORD_FILE"),
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=os.environ.get("TROVE_PERKEEP_LIMIT"),
@@ -84,7 +88,7 @@ def _environment(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if not args.origin:
         parser.error("--origin or TROVE_PERKEEP_ORIGIN is required")
-    if not args.password:
+    if not args.password and not args.password_file:
         parser.error("--password or TROVE_PERKEEP_PASSWORD is required")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be a positive integer")
@@ -108,10 +112,15 @@ def main(argv: list[str] | None = None) -> None:
 
     while not stop:
         try:
+            password = args.password
+            if args.password_file:
+                password = Path(args.password_file).read_text(encoding="utf-8").strip()
+                if not password:
+                    raise OSError("Perkeep password file is empty")
             client = PerkeepClient(
                 args.origin,
                 args.username,
-                args.password,
+                password,
                 timeout=args.timeout,
             )
             with PendingSearchWatch(
