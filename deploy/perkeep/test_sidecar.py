@@ -1,0 +1,208 @@
+"""Opt-in test of the Perkeep sidecar. Every request goes through the proxy."""
+
+import base64
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("TROVE_TEST_CONTAINER") != "1",
+    reason="set TROVE_TEST_CONTAINER=1 to run the Perkeep sidecar",
+)
+
+COMPOSE_FILE = Path(__file__).with_name("compose.yaml")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+class Sidecar:
+    def __init__(self):
+        self.project = f"trove-perkeep-test-{uuid4().hex[:12]}"
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        self.origin = f"http://127.0.0.1:{self.port}"
+        self.password = None
+
+    def compose(self, *args, check=True):
+        command = ["docker", "compose", "-p", self.project, "-f", str(COMPOSE_FILE)]
+        result = subprocess.run(
+            [*command, *args],
+            env={**os.environ, "TROVE_PERKEEP_PORT": str(self.port)},
+            text=True,
+            capture_output=True,
+            timeout=600,
+        )
+        if check and result.returncode:
+            raise AssertionError(
+                f"compose {' '.join(args)} failed\n{result.stdout}\n{result.stderr}"
+            )
+        return result.stdout.strip()
+
+    def up(self):
+        self.compose("up", "--detach", "--wait")
+        self.password = self.compose(
+            "exec",
+            "-T",
+            "perkeep",
+            "cat",
+            "/var/lib/perkeep/.config/perkeep/owner-password",
+        )
+
+    @property
+    def authorization(self):
+        token = base64.b64encode(f"owner:{self.password}".encode()).decode()
+        return f"Basic {token}"
+
+    def request(self, path, data=None, headers=None, auth=True):
+        headers = dict(headers or {})
+        if auth:
+            headers["Authorization"] = self.authorization
+        request = urllib.request.Request(self.origin + path, data=data, headers=headers)
+        try:
+            with OPENER.open(request, timeout=10) as response:
+                return response.status, response.headers, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.headers, error.read()
+
+    def get_json(self, path, data=None, headers=None):
+        status, _, body = self.request(path, data, headers)
+        assert status == 200, (path, status, body[:300])
+        return json.loads(body)
+
+    def form(self, path, **fields):
+        return self.request(path, urllib.parse.urlencode(fields).encode())
+
+    def upload(self, blob_root, data):
+        ref = "sha224-" + hashlib.sha224(data).hexdigest()
+        body = (
+            f'--b\r\nContent-Disposition: form-data; name="{ref}"; '
+            f'filename="{ref}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+        ).encode()
+        body += data + b"\r\n--b--\r\n"
+        status, _, response = self.request(
+            blob_root + "camli/upload",
+            body,
+            {"Content-Type": "multipart/form-data; boundary=b"},
+        )
+        assert status == 200, response[:300]
+        return ref
+
+    def upgrade(self, path, auth=True):
+        host = f"perkeep.test:{self.port}"
+        lines = [
+            f"GET {path} HTTP/1.1",
+            f"Host: {host}",
+            f"Origin: http://{host}",
+            "Connection: Upgrade",
+            "Upgrade: websocket",
+            "Sec-WebSocket-Version: 13",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        ]
+        if auth:
+            lines.append(f"Authorization: {self.authorization}")
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as conn:
+            conn.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+            return conn.recv(4096).split(b"\r\n", 1)[0].decode()
+
+
+@pytest.fixture
+def sidecar():
+    stack = Sidecar()
+    try:
+        stack.up()
+        yield stack
+    finally:
+        # pytest shows captured output only when the test fails.
+        print(stack.compose("logs", "--no-color", check=False))
+        stack.compose("down", "--volumes", check=False)
+
+
+def _sign(sidecar, discovery, claim):
+    signing = discovery["signing"]
+    claim = {"camliVersion": 1, "camliSigner": signing["publicKeyBlobRef"], **claim}
+    status, _, signed = sidecar.form(signing["signHandler"], json=json.dumps(claim))
+    assert status == 200, signed[:300]
+    status, _, verified = sidecar.form(signing["verifyHandler"], sjson=signed)
+    assert status == 200 and json.loads(verified)["signatureValid"] is True
+    return sidecar.upload(discovery["blobRoot"], signed)
+
+
+def test_perkeep_serves_root_origin_through_proxy_without_trove(sidecar):
+    config = "/?camli.mode=config"
+    ws_path = "/my-search/camli/search/ws"
+    sign_path = "/sighelper/camli/sig/sign"
+
+    # Probe before reading discovery: the proxy must not add credentials.
+    for path in (config, "/ui/", "/my-search/camli/search/query"):
+        assert sidecar.request(path, auth=False)[0] == 401, path
+    assert sidecar.request(sign_path, b"json={}", auth=False)[0] == 401
+    assert " 401 " in sidecar.upgrade(ws_path, auth=False)
+
+    discovery = sidecar.get_json(config)
+    for root in ("blobRoot", "searchRoot", "jsonSignRoot", "uiRoot"):
+        assert discovery[root].startswith("/"), (root, discovery[root])
+    assert discovery["searchRoot"] + "camli/search/ws" == ws_path
+    assert discovery["signing"]["signHandler"] == sign_path
+
+    status, headers, _ = sidecar.request("/")
+    assert status in (301, 302) and headers["Location"] == "/ui/"
+    assert sidecar.request(discovery["uiRoot"])[0] == 200
+
+    data = f"sidecar {uuid4()}".encode()
+    blob = sidecar.upload(discovery["blobRoot"], data)
+    status, _, downloaded = sidecar.request(discovery["blobRoot"] + "camli/" + blob)
+    assert status == 200 and downloaded == data
+
+    title = f"sidecar-{uuid4().hex}"
+    permanode = _sign(
+        sidecar, discovery, {"camliType": "permanode", "random": uuid4().hex}
+    )
+    _sign(
+        sidecar,
+        discovery,
+        {
+            "camliType": "claim",
+            "claimDate": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "claimType": "set-attribute",
+            "permaNode": permanode,
+            "attribute": "title",
+            "value": title,
+        },
+    )
+    query = json.dumps(
+        {"constraint": {"permanode": {"attr": "title", "value": title}}}
+    ).encode()
+    for _ in range(20):
+        found = sidecar.get_json(discovery["searchRoot"] + "camli/search/query", query)
+        if any(item["blob"] == permanode for item in found.get("blobs") or []):
+            break
+        time.sleep(0.5)
+    else:
+        raise AssertionError(f"search did not find {permanode}")
+
+    assert " 101 " in sidecar.upgrade(ws_path)
+
+    password = sidecar.password
+    sidecar.compose("down")
+    sidecar.up()
+    assert sidecar.password == password
+    status, _, downloaded = sidecar.request(discovery["blobRoot"] + "camli/" + blob)
+    assert status == 200 and downloaded == data

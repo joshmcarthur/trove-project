@@ -54,7 +54,7 @@ package = false
 [tool.ruff]
 target-version = "py313"
 extend-exclude = ["docs"]
-include = ["packages/**/*.py"]
+include = ["packages/**/*.py", "deploy/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
