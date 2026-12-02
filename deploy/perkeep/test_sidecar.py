@@ -49,7 +49,11 @@ class Sidecar:
         command = ["docker", "compose", "-p", self.project, "-f", str(COMPOSE_FILE)]
         result = subprocess.run(
             [*command, *args],
-            env={**os.environ, "TROVE_PERKEEP_PORT": str(self.port)},
+            env={
+                **os.environ,
+                "COMPOSE_PROFILES": "runtime",
+                "TROVE_PERKEEP_PORT": str(self.port),
+            },
             text=True,
             capture_output=True,
             timeout=600,
@@ -139,7 +143,12 @@ def sidecar():
 
 
 def test_default_config_publishes_loopback_only():
-    env = {k: v for k, v in os.environ.items() if k != "TROVE_PERKEEP_PORT"}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"TROVE_PERKEEP_PORT", "COMPOSE_PROFILES"}
+    }
+    env["COMPOSE_PROFILES"] = "runtime"
     result = subprocess.run(
         ["docker", "compose", "-f", str(COMPOSE_FILE), "config", "--format", "json"],
         env=env,

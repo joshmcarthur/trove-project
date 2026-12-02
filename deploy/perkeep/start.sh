@@ -8,6 +8,8 @@ if [ ! -s "$config/owner-password" ]; then
 fi
 chown 1990:1990 "$config/owner-password" 2>/dev/null || true
 chmod 0600 "$config/owner-password"
+chown 1990:1990 "$config" "$(dirname "$config")" 2>/dev/null || true
+chmod 0700 "$config" "$(dirname "$config")"
 # The client config records the key ID. Rebuild it if a start stopped
 # between writing the key and writing the config.
 if [ ! -s "$config/identity-secring.gpg" ]; then

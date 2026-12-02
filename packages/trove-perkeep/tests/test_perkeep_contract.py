@@ -46,9 +46,10 @@ WEBSOCKET = "/my-search/camli/search/ws"
 
 
 def _compose(project: str, *args: str, check: bool = True) -> str:
+    env = {k: v for k, v in os.environ.items() if k != "COMPOSE_PROFILES"}
     result = subprocess.run(
         ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), *args],
-        env={**os.environ, "TROVE_PERKEEP_PORT": "0"},
+        env={**env, "TROVE_PERKEEP_PORT": "0"},
         text=True,
         capture_output=True,
         timeout=600,
