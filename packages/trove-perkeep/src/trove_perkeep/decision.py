@@ -1,6 +1,7 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from importlib.metadata import entry_points
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -187,6 +188,36 @@ def _summary(error: ValidationError) -> str:
 
 def _identity(name: str, version: str) -> str:
     return f"{name}@{version}"
+
+
+def discover_tools(group: str = "trove.tools") -> tuple[Tool, ...]:
+    """Load and validate tools declared by installed package entry points."""
+    tools: list[Tool] = []
+    names: set[str] = set()
+    for entry_point in entry_points(group=group):
+        try:
+            declared = entry_point.load()
+        except Exception as error:
+            raise ValueError(
+                f"tool entry point {entry_point.name!r} failed to load "
+                f"({type(error).__name__})"
+            ) from error
+        if not isinstance(declared, Tool):
+            raise ValueError(
+                f"tool entry point {entry_point.name!r} must declare a Tool"
+            )
+        if entry_point.name != declared.name:
+            raise ValueError(
+                f"tool entry point {entry_point.name!r} declares "
+                f"differently named tool {declared.name!r}"
+            )
+        if declared.name in names:
+            raise ValueError(
+                f"tool entry point declares duplicate tool {declared.name!r}"
+            )
+        names.add(declared.name)
+        tools.append(declared)
+    return tuple(tools)
 
 
 def _require_short(label: str, value: str) -> None:

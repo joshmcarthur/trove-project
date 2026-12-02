@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-01T08:37:14.626347Z"
+exclude-newer = "2026-12-01T23:30:06.538326Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
@@ -984,14 +984,12 @@ version = "0.1.0"
 source = { editable = "packages/trove-perkeep" }
 dependencies = [
     { name = "pydantic" },
-    { name = "trove-fetch" },
     { name = "websockets" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.14" },
-    { name = "trove-fetch", editable = "packages/trove-fetch" },
     { name = "websockets", specifier = ">=14" },
 ]
 

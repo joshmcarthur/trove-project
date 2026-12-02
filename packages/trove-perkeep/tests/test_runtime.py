@@ -1,12 +1,32 @@
 import pytest
+from pydantic import BaseModel
 from trove_perkeep.runtime import core_policy, process_records
 
 
-def test_core_policy_is_a_zero_tool_no_op():
+def test_core_policy_is_a_zero_tool_no_op(monkeypatch):
+    monkeypatch.setattr("trove_perkeep.runtime.discover_tools", lambda: ())
     policy = core_policy()
 
     assert policy.identity == "trove-core@1"
+    assert policy.tools == ()
     assert policy.decide(object()).no_op is True
+
+
+def test_core_policy_exposes_discovered_tools(monkeypatch):
+    class Options(BaseModel):
+        pass
+
+    from trove_perkeep import Tool
+
+    def unused(tool_input):
+        return None
+
+    tool = Tool("ocr", "1", "OCR.", Options, unused)
+    monkeypatch.setattr("trove_perkeep.runtime.discover_tools", lambda: (tool,))
+
+    policy = core_policy()
+
+    assert policy.tools == (tool,)
 
 
 def test_process_records_skips_recovered_and_processes_pending(monkeypatch):

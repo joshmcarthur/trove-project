@@ -227,3 +227,59 @@ def test_policy_catalog_is_bounded():
     Policy("p", "1", tools[:16], lambda _: {})
     with pytest.raises(ValueError, match="more than 16 tools"):
         Policy("p", "1", tools, lambda _: {})
+
+
+class _EntryPoint:
+    def __init__(self, name, declared=None, error=None):
+        self.name = name
+        self.declared = declared
+        self.error = error
+
+    def load(self):
+        if self.error is not None:
+            raise self.error
+        return self.declared
+
+
+def test_discover_tools_loads_valid_entry_points(monkeypatch):
+    from trove_perkeep.decision import discover_tools
+
+    monkeypatch.setattr(
+        "trove_perkeep.decision.entry_points",
+        lambda group: [
+            _EntryPoint("extract_colours", COLOURS),
+            _EntryPoint("ocr", OCR),
+        ],
+    )
+
+    assert discover_tools() == (COLOURS, OCR)
+
+
+def test_discover_tools_rejects_invalid_entry_points(monkeypatch):
+    from trove_perkeep.decision import discover_tools
+
+    cases = [
+        (_EntryPoint("ocr", object()), "must declare a Tool"),
+        (_EntryPoint("ocr", COLOURS), "differently named tool"),
+        (_EntryPoint("ocr", error=RuntimeError("broken")), "failed to load"),
+        (
+            [
+                _EntryPoint("extract_colours", COLOURS),
+                _EntryPoint("extract_colours", COLOURS),
+            ],
+            "duplicate tool",
+        ),
+    ]
+    for entry_point, detail in cases:
+        if isinstance(entry_point, list):
+            monkeypatch.setattr(
+                "trove_perkeep.decision.entry_points",
+                lambda group, points=entry_point: points,
+            )
+        else:
+            monkeypatch.setattr(
+                "trove_perkeep.decision.entry_points",
+                lambda group, point=entry_point: [point],
+            )
+        with pytest.raises(ValueError, match=detail):
+            discover_tools()

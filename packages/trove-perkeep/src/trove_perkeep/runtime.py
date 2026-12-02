@@ -5,7 +5,7 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 
-from .decision import Policy
+from .decision import Policy, discover_tools
 from .pending_search import PendingSearchWatch
 from .perkeep_client import PerkeepClient
 from .perkeep_error import PerkeepError
@@ -29,7 +29,7 @@ def core_policy() -> Policy:
     return Policy(
         CORE_POLICY,
         CORE_POLICY_VERSION,
-        (),
+        discover_tools(),
         lambda _record: {"tools": [], "reason": "core runtime no-op"},
     )
 
