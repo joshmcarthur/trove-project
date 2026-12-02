@@ -25,6 +25,7 @@ unfurl = ["trove-unfurl"]
 dev = [
     "ruff",
     "pytest",
+    "trove-perkeep",
     "zensical>=0.1.3",
 ]
 
@@ -37,6 +38,7 @@ trove-fetch = { workspace = true }
 trove-http = { workspace = true }
 trove-ingest = { workspace = true }
 trove-palette = { workspace = true }
+trove-perkeep = { workspace = true }
 trove-pdf = { workspace = true }
 trove-poster = { workspace = true }
 trove-token-auth = { workspace = true }
