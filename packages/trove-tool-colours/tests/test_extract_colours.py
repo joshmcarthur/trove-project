@@ -200,11 +200,11 @@ class _Client:
         self.content = content
         self.blobs = {}
         self.claims = []
+        self.attrs = {"camliContent": [FILE_REF]}
 
     def describe(self, ref):
         if ref == REF:
-            attrs = {"camliContent": [FILE_REF]}
-            return {"camliType": "permanode", "permanode": {"attr": attrs}}
+            return {"camliType": "permanode", "permanode": {"attr": self.attrs}}
         whole = "sha224-" + hashlib.sha224(self.content).hexdigest()
         return {
             "camliType": "file",
@@ -221,6 +221,7 @@ class _Client:
 
     def add_attribute(self, permanode, attribute, value):
         self.claims.append((permanode, attribute, value))
+        self.attrs.setdefault(attribute, []).append(value)
 
 
 def test_tool_runs_through_run_tools_and_output_is_deterministic():
@@ -236,11 +237,11 @@ def test_tool_runs_through_run_tools_and_output_is_deterministic():
     assert envelope["tool"] == "extract_colours" and envelope["toolVersion"] == "1"
     assert ColourResult.model_validate(envelope["result"])
     assert client.claims == [(REF, "trove-output-extract_colours", run.output_ref)]
-    client.claims.clear()
+    assert len(client.claims) == 1
     again = RecordContext.load(client, REF)
     (second,) = run_tools(client, again, decision)
     assert second.output_ref == run.output_ref
-    assert second.status == "reused"
+    assert second.status == "reused" and len(client.claims) == 1
 
 
 def test_package_imports_only_trove_perkeep_from_trove():
