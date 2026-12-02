@@ -123,6 +123,25 @@ claim. If a forced rerun defers, stale matching decision and seen claims are
 removed so the record remains pending. It does not use Trove models, and no
 runtime package uses it yet.
 
+`trove-tool-colours` is a separate package that holds the first packaged tool,
+`extract_colours@1`. It depends on `trove-perkeep`, Pillow and pillow-heif. The
+core `trove-perkeep` package does not, so a core image runs without Pillow and
+a derived image adds this package. The tool decodes JPEG (including MPO), PNG,
+GIF, WebP and HEIC, and reads only the first frame. It checks the stored
+size before decoding and rejects images over 64 million pixels, other formats,
+and modes such as 16-bit grey. It scales the image so the long side is at most
+256 pixels, composites transparency over white, and quantises with median cut.
+The result lists up to `limit` (1 to 32, default 5) hex colours with pixel
+counts of that sample, sorted by count and then hex. The same bytes and options
+give the same output blob. EXIF orientation is not applied and ICC profiles are
+ignored. Decoding is not memory-bounded by the scaling: a 48 megapixel HEIC
+peaked near 560 MB resident in measurement, and a 64 megapixel PNG near 260 MB.
+The output also depends on the locked Pillow, libjpeg and libheif versions, so
+install a derived image from `uv.lock`. Importing the package registers the
+HEIF opener in Pillow's process-wide registry. A derived image can install the
+package, but no loader runs it yet, and the terminal decision and `trove-seen`
+claims for a run are still #276.
+
 ## Derivation
 
 Plugins register processors with a name, version, input pattern, output types,

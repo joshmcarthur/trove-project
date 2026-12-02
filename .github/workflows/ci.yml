@@ -39,6 +39,14 @@ jobs:
         working-directory: packages/trove-core
         run: uv run --package trove-core --isolated pytest
 
+      - name: Test Perkeep core in isolation
+        working-directory: packages/trove-perkeep
+        run: uv run --package trove-perkeep --isolated --with pytest pytest
+
+      - name: Test colour tool in isolation
+        working-directory: packages/trove-tool-colours
+        run: uv run --package trove-tool-colours --isolated pytest
+
       - name: Test container image
         env:
           TROVE_TEST_CONTAINER: "1"
