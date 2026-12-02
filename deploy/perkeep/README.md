@@ -3,10 +3,7 @@
 This Compose stack runs Perkeep behind Caddy on one origin. Perkeep owns `/`.
 Trove is not part of the stack, and Perkeep does not need it.
 
-- Perkeep v0.12:
-  `ghcr.io/perkeep/perkeep@sha256:742fa93e8c1e30a6f44a4ac6e5c98770ca8e56ff3ce968e1091b86ba61f8ea2a`
-- Caddy 2.10.2-alpine:
-  `caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d`
+`compose.yaml` pins Perkeep v0.12 and Caddy 2.10.2 by image digest.
 
 Caddy passes the request through unchanged: Host, Authorization, redirects and
 WebSocket upgrades. Perkeep checks every request with its owner password.
@@ -79,12 +76,13 @@ This deletes the archive, the password and the signing key. You cannot undo it.
 ## Test
 
 ```bash
-TROVE_TEST_CONTAINER=1 uv run --all-extras pytest deploy/perkeep/test_sidecar.py
+TROVE_TEST_PERKEEP=1 uv run --all-extras pytest packages/trove-perkeep/tests/test_perkeep_contract.py
 ```
 
-The test starts a separate Compose project on a free loopback port. Through
-the proxy, it checks that unauthenticated requests and WebSocket upgrades get
-`401`. It then checks discovery, the root redirect, the UI, upload, download,
-signing, verification, search and an authenticated WebSocket upgrade with a
-non-localhost Host. It runs `down` and `up` and checks that the blob and
-password remain. It deletes its volume at the end.
+The `trove-perkeep` contract test starts this stack as a separate Compose
+project on a random loopback port, so every request goes through the proxy.
+It checks that unauthenticated HTTP requests and WebSocket upgrades get `401`.
+It checks discovery, the root redirect, the UI, upload, download, signed
+claims, search, paging, WebSocket watch, and an upgrade with a non-localhost
+Host. It runs `down` and `up` and checks that the blob and password remain.
+It deletes its volume at the end.
