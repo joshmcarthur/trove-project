@@ -83,7 +83,8 @@ plugin is installed.
 
 An installed optional plugin loads by default unless its config entry disables
 it. Backup is a package, not a plugin. `trove-fetch` is a library used by
-archive and unfurl.
+archive and unfurl. `trove-perkeep` is a Perkeep protocol client library.
+It does not use Trove models, and no runtime package uses it yet.
 
 ## Derivation
 

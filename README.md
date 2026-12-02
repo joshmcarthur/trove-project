@@ -102,6 +102,10 @@ container image does not include the archive plugin or Chromium. Run the
 opt-in image test with
 `TROVE_TEST_CONTAINER=1 uv run --all-extras pytest packages/trove-core/tests/test_container.py`.
 
+`trove-perkeep` is the Perkeep protocol client. Its contract tests start the
+pinned Perkeep v0.12 image in Docker. Run them with
+`TROVE_TEST_PERKEEP=1 uv run --all-extras pytest packages/trove-perkeep/tests/test_perkeep_contract.py`.
+
 Keep the core dependency set small. Plugins use the runtime plugin entry
 points. Put one class in each file and follow the existing package layout.
 
