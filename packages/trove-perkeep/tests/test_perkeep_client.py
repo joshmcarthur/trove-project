@@ -6,14 +6,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from trove_fetch import FetchError
 from trove_perkeep import (
     CaptureRefs,
     PerkeepClient,
     PerkeepError,
     ResponseTooLarge,
     SearchWatch,
-    UrlCaptureError,
 )
 
 PASSWORD = "unit-test-secret"
@@ -234,7 +232,7 @@ def test_blob_ref_cannot_change_the_request_path(perkeep):
         perkeep.client().fetch_blob("../../ui/")
 
 
-def test_capture_file_reuses_content_and_creates_one_permanode(perkeep, monkeypatch):
+def test_capture_reuses_content_and_creates_one_permanode(perkeep, monkeypatch):
     client = perkeep.client()
     uploads = []
     claims = []
@@ -258,13 +256,11 @@ def test_capture_file_reuses_content_and_creates_one_permanode(perkeep, monkeypa
         ),
     )
 
-    result = client.capture_file(
+    result = client.capture(
         b"lamp",
         mime_type="image/png",
         file_name="lamp.png",
-        title="Lamp",
-        notes="Hallway",
-        url="https://example.com/lamp",
+        attrs={"title": "Lamp", "notes": "Hallway", "url": "https://example.com/lamp"},
     )
 
     assert result == CaptureRefs(permanode_ref, file_ref, content_ref)
@@ -279,7 +275,7 @@ def test_capture_file_reuses_content_and_creates_one_permanode(perkeep, monkeypa
     ]
 
 
-def test_capture_text_is_utf8_with_text_metadata(perkeep, monkeypatch):
+def test_capture_accepts_text_bytes_and_attributes(perkeep, monkeypatch):
     client = perkeep.client()
     uploads = []
     claims = []
@@ -299,155 +295,26 @@ def test_capture_text_is_utf8_with_text_metadata(perkeep, monkeypatch):
         lambda permanode, attribute, value: claims.append((attribute, value)),
     )
 
-    result = client.capture_text("Lámpara", title="Lamp")
+    result = client.capture(
+        "Lámpara".encode(),
+        mime_type="text/plain",
+        file_name="lamp.txt",
+        attrs={"title": "Lamp", "url": "https://example.com/lamp"},
+    )
 
     assert result.content_ref == content_ref
     assert json.loads(uploads[1])["mimeType"] == "text/plain"
-    assert json.loads(uploads[1])["fileName"] == "shared-text.txt"
+    assert json.loads(uploads[1])["fileName"] == "lamp.txt"
     assert ("trove-consider", "true") in claims
     assert ("title", "Lamp") in claims
 
 
-def test_capture_url_captures_text_with_original_url(perkeep, monkeypatch):
-    client = perkeep.client()
-    captured = []
-    monkeypatch.setattr(
-        "trove_perkeep.perkeep_client.fetch_public_http",
-        lambda *args, **kwargs: (
-            "Lámpara".encode(),
-            "text/plain; charset=utf-8",
-            "https://example.com/article.txt",
-            "utf-8",
-        ),
-    )
-    monkeypatch.setattr(
-        client,
-        "capture_text",
-        lambda text, **metadata: (
-            captured.append((text, metadata))
-            or CaptureRefs("sha224-p", "sha224-f", "sha224-c")
-        ),
-    )
-
-    result = client.capture_url(
-        "https://example.com/article",
-        title="Lamp",
-        notes="Hallway",
-    )
-
-    assert captured == [
-        (
-            "Lámpara",
-            {
-                "file_name": "article.txt",
-                "title": "Lamp",
-                "notes": "Hallway",
-                "url": "https://example.com/article",
-            },
-        )
-    ]
-    assert result.permanode_ref == "sha224-p"
-
-
-def test_capture_url_captures_image_bytes(perkeep, monkeypatch):
-    client = perkeep.client()
-    captured = []
-    image = b"\x89PNG\r\nlamp"
-    monkeypatch.setattr(
-        "trove_perkeep.perkeep_client.fetch_public_http",
-        lambda *args, **kwargs: (
-            image,
-            "image/png",
-            "https://cdn.example.com/lamp.png",
-            "utf-8",
-        ),
-    )
-    monkeypatch.setattr(
-        client,
-        "capture_file",
-        lambda data, **metadata: (
-            captured.append((data, metadata))
-            or CaptureRefs("sha224-p", "sha224-f", "sha224-c")
-        ),
-    )
-
-    client.capture_url("https://example.com/lamp")
-
-    assert captured == [
-        (
-            image,
-            {
-                "mime_type": "image/png",
-                "file_name": "lamp.png",
-                "title": None,
-                "notes": None,
-                "url": "https://example.com/lamp",
-            },
-        )
-    ]
-
-
-@pytest.mark.parametrize(
-    ("fetch_result", "message"),
-    [
-        ((b"", "text/plain", "https://example.com/empty.txt", "utf-8"), "empty"),
-        (
-            (
-                b"%PDF-1.7",
-                "application/pdf",
-                "https://example.com/page.pdf",
-                "utf-8",
-            ),
-            "unsupported",
-        ),
-    ],
-)
-def test_capture_url_rejects_invalid_outcomes(
-    perkeep, monkeypatch, fetch_result, message
-):
-    client = perkeep.client()
-    monkeypatch.setattr(
-        "trove_perkeep.perkeep_client.fetch_public_http",
-        lambda *args, **kwargs: fetch_result,
-    )
-    monkeypatch.setattr(
-        client,
-        "capture_file",
-        lambda *args, **kwargs: pytest.fail("capture must not succeed"),
-    )
-    monkeypatch.setattr(
-        client,
-        "capture_text",
-        lambda *args, **kwargs: pytest.fail("capture must not succeed"),
-    )
-
-    with pytest.raises(UrlCaptureError, match=message):
-        client.capture_url("https://example.com/source")
-
-
-def test_capture_url_fetch_failure_creates_no_capture(perkeep, monkeypatch):
+@pytest.mark.parametrize("attribute", ["camliContent", "trove-consider"])
+def test_capture_rejects_owned_attributes(perkeep, attribute):
     client = perkeep.client()
 
-    def fail(*args, **kwargs):
-        raise FetchError("HTTP 404")
-
-    monkeypatch.setattr(
-        "trove_perkeep.perkeep_client.fetch_public_http",
-        fail,
-    )
-    monkeypatch.setattr(
-        client,
-        "capture_file",
-        lambda *args, **kwargs: pytest.fail("capture must not succeed"),
-    )
-    monkeypatch.setattr(
-        client,
-        "capture_text",
-        lambda *args, **kwargs: pytest.fail("capture must not succeed"),
-    )
-
-    with pytest.raises(FetchError, match="HTTP 404"):
-        client.capture_url("https://example.com/missing")
+    with pytest.raises(ValueError, match=attribute):
+        client.capture(b"lamp", attrs={attribute: "overridden"})
 
 
 def test_package_imports_no_trove_model():

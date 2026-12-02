@@ -285,13 +285,23 @@ def test_watch_reports_initial_and_changed_results(client):
 
 
 def _capture(client, data: bytes, file_name: str) -> tuple[str, str]:
-    captured = client.capture_file(data, file_name=file_name)
+    captured = client.capture(data, file_name=file_name)
     return captured.permanode_ref, captured.file_ref
 
 
-def test_capture_text_and_identical_file_retain_separate_permanodes(client):
-    first = client.capture_text("Lámpara", title="Lamp")
-    second = client.capture_text("Lámpara", title="Lamp")
+def test_capture_identical_bytes_retain_separate_permanodes(client):
+    first = client.capture(
+        "Lámpara".encode(),
+        mime_type="text/plain",
+        file_name="lamp.txt",
+        attrs={"title": "Lamp"},
+    )
+    second = client.capture(
+        "Lámpara".encode(),
+        mime_type="text/plain",
+        file_name="lamp.txt",
+        attrs={"title": "Lamp"},
+    )
 
     assert first.content_ref == second.content_ref
     assert first.file_ref == second.file_ref
@@ -393,7 +403,12 @@ def _decide(record, tool=TEXT_STATS):
 
 
 def test_tool_output_is_published_and_a_retry_reuses_it(client):
-    captured = client.capture_text("one two\nthree", title="Stats")
+    captured = client.capture(
+        b"one two\nthree",
+        mime_type="text/plain",
+        file_name="stats.txt",
+        attrs={"title": "Stats"},
+    )
     record = RecordContext.load(client, captured.permanode_ref)
 
     (first,) = run_tools(client, record, _decide(record))
@@ -419,7 +434,11 @@ def test_tool_output_is_published_and_a_retry_reuses_it(client):
 
 
 def test_tool_failure_on_a_real_record_writes_nothing(client):
-    captured = client.capture_file(b"\x89PNG\r\n\x1a\n" + secrets.token_bytes(8))
+    captured = client.capture(
+        b"\x89PNG\r\n\x1a\n" + secrets.token_bytes(8),
+        mime_type="image/png",
+        file_name="failed-tool.png",
+    )
     record = RecordContext.load(client, captured.permanode_ref)
 
     (run,) = run_tools(client, record, _decide(record))
@@ -431,7 +450,7 @@ def test_tool_failure_on_a_real_record_writes_nothing(client):
 
 def test_fetch_file_is_bounded_through_the_download_helper(client):
     data = secrets.token_bytes(2048)
-    captured = client.capture_file(data, file_name="bounded.bin")
+    captured = client.capture(data, file_name="bounded.bin")
 
     assert client.fetch_file(captured.file_ref, len(data)) == data
     with pytest.raises(ResponseTooLarge):
