@@ -6,8 +6,13 @@ mkdir -p "$config"
 if [ ! -s "$config/owner-password" ]; then
   od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$config/owner-password"
 fi
+# The client config records the key ID. Rebuild it if a start stopped
+# between writing the key and writing the config.
 if [ ! -s "$config/identity-secring.gpg" ]; then
+  rm -f "$config/client-config.json"
   pk-put init --newkey
+elif [ ! -s "$config/client-config.json" ]; then
+  pk-put init
 fi
 PERKEEP_PASSWORD=$(cat "$config/owner-password")
 PERKEEP_IDENTITY=$(sed -n 's/.*"identity": *"\([^"]*\)".*/\1/p' "$config/client-config.json")

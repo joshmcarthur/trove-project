@@ -42,9 +42,14 @@ jobs:
       - name: Test container image
         env:
           TROVE_TEST_CONTAINER: "1"
-        run: uv run --all-extras pytest packages/trove-core/tests/test_container.py deploy/perkeep/test_sidecar.py
+        run: uv run --all-extras pytest packages/trove-core/tests/test_container.py
 
       - name: Test Perkeep protocol contract
         env:
           TROVE_TEST_PERKEEP: "1"
         run: uv run --all-extras pytest packages/trove-perkeep/tests/test_perkeep_contract.py
+
+      - name: Test Perkeep sidecar
+        env:
+          TROVE_TEST_CONTAINER: "1"
+        run: uv run --all-extras pytest deploy/perkeep/test_sidecar.py

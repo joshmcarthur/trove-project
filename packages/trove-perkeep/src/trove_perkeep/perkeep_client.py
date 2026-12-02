@@ -16,8 +16,12 @@ from .search_watch import SearchWatch
 _BLOB_REF = re.compile(r"^[a-z0-9]+-[0-9a-f]+$")
 
 
+def is_blob_ref(value: object) -> bool:
+    return isinstance(value, str) and _BLOB_REF.fullmatch(value) is not None
+
+
 def _require_ref(ref: str) -> str:
-    if not isinstance(ref, str) or not _BLOB_REF.fullmatch(ref):
+    if not is_blob_ref(ref):
         raise ValueError(f"invalid Perkeep blob ref: {ref!r}")
     return ref
 
@@ -179,7 +183,7 @@ class PerkeepClient:
         if not isinstance(signing, dict):
             raise PerkeepError("discover", "no signing configuration", path=path)
         signer = signing.get("publicKeyBlobRef")
-        if not isinstance(signer, str) or not _BLOB_REF.fullmatch(signer):
+        if not is_blob_ref(signer):
             raise PerkeepError("discover", "no signing public key ref", path=path)
         self._blob_root = self._root(config.get("blobRoot"), "blobRoot", path)
         self._search_root = self._root(config.get("searchRoot"), "searchRoot", path)
