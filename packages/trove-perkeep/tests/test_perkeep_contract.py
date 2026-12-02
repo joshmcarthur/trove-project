@@ -830,10 +830,6 @@ def _settle_flow(client, ref, policy_name, version, model=None):
     return settle(client, record, decision, runs, model=model)
 
 
-def _pending(client, identity) -> list[str]:
-    return list(pending_refs(client, identity))
-
-
 def _decision_values(client, ref) -> list[dict]:
     attrs = RecordContext.load(client, ref).attributes
     return [json.loads(value) for value in attrs["trove-decision"]]
