@@ -523,7 +523,7 @@ def test_perkeep_transport_failure_stops_processing_with_run_error(monkeypatch):
     monkeypatch.setattr(
         pending_search,
         "recover_seen",
-        lambda *args: (_ for _ in()).throw(
+        lambda *args: (_ for _ in ()).throw(
             PerkeepError("describe", "sidecar unavailable", status=503)
         ),
     )
