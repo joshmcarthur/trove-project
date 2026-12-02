@@ -166,6 +166,7 @@ class PendingSearchWatch:
         if self._watch is not None:
             self._watch.close()
             self._watch = None
+        self._active_refs = set()
 
     def _resync(self) -> list[RecordContext]:
         ordered_refs = list(

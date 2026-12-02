@@ -212,3 +212,37 @@ def test_pending_search_watch_reconnect_resyncs_authoritatively():
 
     assert [context.ref for context in contexts] == [ref]
     assert watches == []
+
+
+def test_pending_search_watch_close_and_restart_resyncs_existing_refs():
+    ref = "sha224-" + "a" * 56
+    file_ref = "sha224-" + "f" * 56
+    whole_ref = "sha224-" + "1" * 56
+    record = {
+        "camliType": "permanode",
+        "permanode": {"attr": {"camliContent": [file_ref], "title": ["Lamp"]}},
+    }
+    file = {
+        "camliType": "file",
+        "file": {
+            "wholeRef": whole_ref,
+            "mimeType": "image/png",
+            "fileName": "lamp.png",
+        },
+    }
+    client = SearchClient(
+        [{"blobs": [{"blob": ref}]}],
+        records={ref: [record], file_ref: [file]},
+    )
+    watches = [FakeWatch([{"tag": "pending"}]), FakeWatch([{"tag": "pending"}])]
+
+    def watch(tag, query):
+        assert query == pending_query("policy@1")
+        return watches.pop(0)
+
+    client.watch = watch
+    pending = PendingSearchWatch(client, "policy@1")
+
+    assert [context.ref for context in pending.start()] == [ref]
+    pending.close()
+    assert [context.ref for context in pending.start()] == [ref]
