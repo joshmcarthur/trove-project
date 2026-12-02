@@ -13,7 +13,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from trove_perkeep import PerkeepClient, PerkeepError, RecordContext, RecordShapeError
+from trove_perkeep import (
+    PerkeepClient,
+    PerkeepError,
+    RecordContext,
+    RecordShapeError,
+    pending_query,
+    redispatch_pending,
+)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TROVE_TEST_PERKEEP") != "1",
@@ -201,6 +208,39 @@ def test_pending_search_excludes_records_after_seen_marker(client):
     assert _refs(client.search_pages(pending)) == []
 
 
+def test_redispatch_is_distinct_by_policy_version(client):
+    data = b"redispatch " + secrets.token_bytes(16)
+    part = client.upload_blob(data)
+    schema = {
+        "camliVersion": 1,
+        "camliType": "file",
+        "fileName": "redispatch.txt",
+        "parts": [{"blobRef": part, "size": len(data)}],
+    }
+    file_ref = client.upload_blob(json.dumps(schema).encode())
+    permanode = client.create_permanode()
+    client.set_attribute(permanode, "camliContent", file_ref)
+    client.set_attribute(permanode, "title", "Redispatch")
+    client.set_attribute(permanode, "trove-consider", "true")
+
+    for ref in _refs(client.search_pages(pending_query("policy@1"))):
+        if ref != permanode:
+            client.add_attribute(ref, "trove-seen", "policy@1")
+
+    policy_1 = list(redispatch_pending(client, "policy@1"))
+    assert [context.ref for context in policy_1] == [permanode]
+
+    client.add_attribute(permanode, "trove-seen", "policy@1")
+    assert list(redispatch_pending(client, "policy@1")) == []
+
+    for ref in _refs(client.search_pages(pending_query("policy@2"))):
+        if ref != permanode:
+            client.add_attribute(ref, "trove-seen", "policy@2")
+
+    policy_2 = list(redispatch_pending(client, "policy@2"))
+    assert [context.ref for context in policy_2] == [permanode]
+
+
 def test_search_pages_cover_every_result_once(client):
     batch = secrets.token_hex(8)
     created = set()
@@ -237,6 +277,22 @@ def test_watch_reports_initial_and_changed_results(client):
                 break
 
     assert sorted(_refs([message["result"]])) == sorted([first, second])
+
+
+def _capture(client, data: bytes, file_name: str) -> tuple[str, str]:
+    captured = client.capture_file(data, file_name=file_name)
+    return captured.permanode_ref, captured.file_ref
+
+
+def test_capture_text_and_identical_file_retain_separate_permanodes(client):
+    first = client.capture_text("Lámpara", title="Lamp")
+    second = client.capture_text("Lámpara", title="Lamp")
+
+    assert first.content_ref == second.content_ref
+    assert first.file_ref == second.file_ref
+    assert first.permanode_ref != second.permanode_ref
+    first_context = RecordContext.load(client, first.permanode_ref)
+    assert first_context.attributes["title"] == ("Lamp",)
 
 
 def test_proxy_does_not_bypass_perkeep_auth(sidecar):
@@ -279,22 +335,6 @@ def test_archive_survives_down_and_up(sidecar, client):
     assert restarted.fetch_blob(ref) == data
 
 
-def _capture(client, data: bytes, file_name: str) -> tuple[str, str]:
-    part = client.upload_blob(data)
-    # An unsigned file schema blob. Perkeep indexes its wholeRef and sniffs
-    # its mimeType from the content bytes.
-    schema = {
-        "camliVersion": 1,
-        "camliType": "file",
-        "fileName": file_name,
-        "parts": [{"blobRef": part, "size": len(data)}],
-    }
-    file_ref = client.upload_blob(json.dumps(schema).encode())
-    permanode = client.create_permanode()
-    client.set_attribute(permanode, "camliContent", file_ref)
-    return permanode, file_ref
-
-
 def test_record_context_maps_a_real_capture(client):
     # The PNG signature makes Perkeep's content sniffing report image/png.
     data = b"\x89PNG\r\n\x1a\n" + secrets.token_bytes(16)
@@ -308,7 +348,10 @@ def test_record_context_maps_a_real_capture(client):
     assert context.content_ref == "sha224-" + hashlib.sha224(data).hexdigest()
     assert (context.mime_type, context.file_name) == ("image/png", "capture.png")
     assert context.attributes["title"] == ("Contract capture",)
-    assert context.fingerprint_inputs()["attributes"] == {"title": ["Contract capture"]}
+    assert context.fingerprint_inputs()["attributes"] == {
+        "fileName": ["capture.png"],
+        "title": ["Contract capture"],
+    }
 
 
 def test_record_context_rejects_ambiguous_camli_content(client):
