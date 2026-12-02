@@ -1,0 +1,10 @@
+{
+  "listen": ":3179",
+  "https": false,
+  "auth": ["_env", "userpass:owner:${PERKEEP_PASSWORD}"],
+  "identity": ["_env", "${PERKEEP_IDENTITY}"],
+  "identitySecretRing": "/var/lib/perkeep/.config/perkeep/identity-secring.gpg",
+  "blobPath": "/var/lib/perkeep/blobs",
+  "packRelated": true,
+  "sqlite": "/var/lib/perkeep/index.sqlite"
+}

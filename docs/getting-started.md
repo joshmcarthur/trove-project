@@ -81,6 +81,9 @@ the optional archive plugin or Chromium. The archive plugin uses Playwright's
 pinned Chromium, installed separately in a development environment as shown
 in Checks.
 
+To run Perkeep as a separate sidecar at the origin root, see the
+[Perkeep sidecar README](https://github.com/joshmcarthur/trove-project/blob/main/deploy/perkeep/README.md).
+
 ## Checks
 
 ```bash

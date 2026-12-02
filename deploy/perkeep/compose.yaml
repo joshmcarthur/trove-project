@@ -1,0 +1,48 @@
+name: trove-perkeep
+
+services:
+  perkeep:
+    # Perkeep v0.12
+    image: ghcr.io/perkeep/perkeep@sha256:742fa93e8c1e30a6f44a4ac6e5c98770ca8e56ff3ce968e1091b86ba61f8ea2a
+    entrypoint: ["/bin/sh", "-eu", "/etc/perkeep/start.sh"]
+    environment:
+      HOME: /var/lib/perkeep
+    volumes:
+      - perkeep-data:/var/lib/perkeep
+      - ./server-config.json:/etc/perkeep/server-config.json:ro
+      - ./start.sh:/etc/perkeep/start.sh:ro
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/3179"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  proxy:
+    # Caddy 2.10.2-alpine. Preserves Host, Authorization and WebSocket upgrades.
+    image: caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:${TROVE_PERKEEP_PORT:-3179}:8080"
+    networks: [private, public]
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      perkeep:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  private:
+    internal: true
+  public: {}
+
+volumes:
+  perkeep-data:
