@@ -1,5 +1,4 @@
 import hashlib
-import json
 import os
 import secrets
 import subprocess
@@ -218,19 +217,19 @@ def test_watch_reports_initial_and_changed_results(client):
 
 
 def _capture(client, data: bytes, file_name: str) -> tuple[str, str]:
-    part = client.upload_blob(data)
-    # An unsigned file schema blob. Perkeep indexes its wholeRef and sniffs
-    # its mimeType from the content bytes.
-    schema = {
-        "camliVersion": 1,
-        "camliType": "file",
-        "fileName": file_name,
-        "parts": [{"blobRef": part, "size": len(data)}],
-    }
-    file_ref = client.upload_blob(json.dumps(schema).encode())
-    permanode = client.create_permanode()
-    client.set_attribute(permanode, "camliContent", file_ref)
-    return permanode, file_ref
+    captured = client.capture_file(data, file_name=file_name)
+    return captured.permanode_ref, captured.file_ref
+
+
+def test_capture_text_and_identical_file_retain_separate_permanodes(client):
+    first = client.capture_text("Lámpara", title="Lamp")
+    second = client.capture_text("Lámpara", title="Lamp")
+
+    assert first.content_ref == second.content_ref
+    assert first.file_ref == second.file_ref
+    assert first.permanode_ref != second.permanode_ref
+    first_context = RecordContext.load(client, first.permanode_ref)
+    assert first_context.attributes["title"] == ("Lamp",)
 
 
 def test_record_context_maps_a_real_capture(client):
@@ -246,7 +245,10 @@ def test_record_context_maps_a_real_capture(client):
     assert context.content_ref == "sha224-" + hashlib.sha224(data).hexdigest()
     assert (context.mime_type, context.file_name) == ("image/png", "capture.png")
     assert context.attributes["title"] == ("Contract capture",)
-    assert context.fingerprint_inputs()["attributes"] == {"title": ["Contract capture"]}
+    assert context.fingerprint_inputs()["attributes"] == {
+        "fileName": ["capture.png"],
+        "title": ["Contract capture"],
+    }
 
 
 def test_record_context_rejects_ambiguous_camli_content(client):

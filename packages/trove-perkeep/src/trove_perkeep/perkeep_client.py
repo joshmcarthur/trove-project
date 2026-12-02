@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -24,6 +25,15 @@ def _require_ref(ref: str) -> str:
     if not is_blob_ref(ref):
         raise ValueError(f"invalid Perkeep blob ref: {ref!r}")
     return ref
+
+
+@dataclass(frozen=True)
+class CaptureRefs:
+    """Stable refs produced by one deliberate capture."""
+
+    permanode_ref: str
+    file_ref: str
+    content_ref: str
 
 
 class PerkeepClient:
@@ -90,6 +100,62 @@ class PerkeepClient:
         ):
             raise PerkeepError("upload blob", f"{ref} was not confirmed", path=path)
         return ref
+
+    def capture_file(
+        self,
+        data: bytes,
+        *,
+        mime_type: str | None = None,
+        file_name: str | None = None,
+        title: str | None = None,
+        notes: str | None = None,
+        url: str | None = None,
+    ) -> CaptureRefs:
+        """Capture one file as a new intentional-capture permanode."""
+        content_ref = self.upload_blob(data)
+        schema: dict[str, Any] = {
+            "camliVersion": 1,
+            "camliType": "file",
+            "parts": [{"blobRef": content_ref, "size": len(data)}],
+        }
+        if mime_type is not None:
+            schema["mimeType"] = mime_type
+        if file_name is not None:
+            schema["fileName"] = file_name
+        file_ref = self.upload_blob(json.dumps(schema).encode())
+
+        permanode_ref = self.create_permanode()
+        self.set_attribute(permanode_ref, "camliContent", file_ref)
+        self.set_attribute(permanode_ref, "trove-consider", "true")
+        if file_name is not None:
+            self.set_attribute(permanode_ref, "fileName", file_name)
+        if title is not None:
+            self.set_attribute(permanode_ref, "title", title)
+        if notes is not None:
+            self.set_attribute(permanode_ref, "notes", notes)
+        if url is not None:
+            self.set_attribute(permanode_ref, "url", url)
+
+        return CaptureRefs(permanode_ref, file_ref, content_ref)
+
+    def capture_text(
+        self,
+        text: str,
+        *,
+        file_name: str = "shared-text.txt",
+        title: str | None = None,
+        notes: str | None = None,
+        url: str | None = None,
+    ) -> CaptureRefs:
+        """Capture UTF-8 text as a separate intentional-capture permanode."""
+        return self.capture_file(
+            text.encode(),
+            mime_type="text/plain",
+            file_name=file_name,
+            title=title,
+            notes=notes,
+            url=url,
+        )
 
     def fetch_blob(self, ref: str) -> bytes:
         return self._request(
