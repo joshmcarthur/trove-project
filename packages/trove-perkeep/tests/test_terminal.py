@@ -370,6 +370,50 @@ def test_provider_model_and_cost_are_recorded_in_the_decision_only():
     ) == ("agent", "openai", "gpt-x", 0.25)
 
 
+def test_model_diagnostics_are_recorded_with_bounded_text():
+    client = Client()
+    diagnostic = "x" * 500
+
+    _flow(
+        client,
+        COUNT,
+        provider="compatible",
+        model="gemini",
+        diagnostics=("metadata fallback", diagnostic),
+    )
+
+    assert _decisions(client)[0]["diagnostics"] == [
+        {"source": "model", "message": "metadata fallback"},
+        {"source": "model", "message": "x" * 200},
+    ]
+
+
+def test_url_only_no_op_has_nullable_content_refs():
+    client = Client({"camliContent": [], "url": ["https://example.com/"]})
+    del client.attrs["camliContent"]
+    record = RecordContext.load(client, REF)
+    decision = _decide().decide(record)
+
+    assert settle(client, record, decision, ()) == "no-op"
+
+    assert _decisions(client)[0]["input"] == {
+        "ref": REF,
+        "fileRef": None,
+        "contentRef": None,
+    }
+
+
+def test_invalid_model_diagnostics_are_rejected_before_claims():
+    client = Client()
+    record = RecordContext.load(client, REF)
+    decision = _decide().decide(record)
+
+    with pytest.raises(ValueError, match="diagnostics"):
+        settle(client, record, decision, (), diagnostics=["not", "a", "tuple"])
+
+    assert client.claims() == []
+
+
 @pytest.mark.parametrize(
     "bad",
     [

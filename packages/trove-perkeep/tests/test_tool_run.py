@@ -104,6 +104,58 @@ def test_no_op_decision_makes_no_client_call():
     assert client.calls == []
 
 
+def test_url_only_content_free_tool_runs_without_fetching():
+    def observe(tool_input):
+        assert tool_input.content is None
+        assert tool_input.record.attributes["url"] == ("https://example.com/",)
+        return {"url": tool_input.record.attributes["url"][0]}
+
+    client = Client()
+    record = RecordContext(
+        ref=REF,
+        attributes={"url": ("https://example.com/",)},
+        file_ref=None,
+        content_ref=None,
+        mime_type=None,
+        file_name=None,
+    )
+    tool = Tool(
+        "inspect_url",
+        "1",
+        "Inspect a URL.",
+        Options,
+        observe,
+        requires_content=False,
+    )
+    decision = _decide(tool).decide(record)
+
+    (run,) = run_tools(client, record, decision)
+
+    assert run.status == "written"
+    assert client.calls[0][0] == "upload_blob"
+
+
+def test_url_only_content_tool_fails_without_fetching():
+    record = RecordContext(
+        ref=REF,
+        attributes={"url": ("https://example.com/",)},
+        file_ref=None,
+        content_ref=None,
+        mime_type=None,
+        file_name=None,
+    )
+    client = Client()
+    tool = _tool()
+
+    decision = _decide(tool).decide(record)
+
+    (run,) = run_tools(client, record, decision)
+
+    assert run.status == "failed"
+    assert run.error == "record has no file content for this tool"
+    assert client.calls == []
+
+
 def test_output_blob_is_uploaded_before_the_claim_refers_to_it():
     client = Client()
 
