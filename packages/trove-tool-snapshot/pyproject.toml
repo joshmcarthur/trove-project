@@ -1,0 +1,22 @@
+[project]
+name = "trove-tool-snapshot"
+version = "0.1.0"
+description = "page_snapshot tool for the Trove Perkeep tool loop"
+requires-python = ">=3.13"
+dependencies = [
+    "playwright==1.55.0",
+    "trove-perkeep",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_tool_snapshot"
+
+[project.entry-points."trove.tools"]
+page_snapshot = "trove_tool_snapshot:PAGE_SNAPSHOT"

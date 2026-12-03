@@ -7,9 +7,12 @@ requires-python = ">=3.13"
 dependencies = [
     "trove-perkeep",
     "trove-tool-colours",
+    "trove-tool-crop",
     "trove-tool-document",
     "trove-tool-ocr",
     "trove-tool-video",
+    "trove-tool-webpage",
+    "trove-tool-snapshot",
 ]
 
 [project.optional-dependencies]
@@ -23,8 +26,11 @@ dev = [
     "trove-provider-openrouter",
     "trove-tool-ocr",
     "trove-tool-colours",
+    "trove-tool-crop",
     "trove-tool-document",
     "trove-tool-video",
+    "trove-tool-webpage",
+    "trove-tool-snapshot",
     "zensical>=0.1.3",
 ]
 
@@ -32,9 +38,12 @@ dev = [
 trove-perkeep = { workspace = true }
 trove-provider-openrouter = { workspace = true }
 trove-tool-colours = { workspace = true }
+trove-tool-crop = { workspace = true }
 trove-tool-document = { workspace = true }
 trove-tool-video = { workspace = true }
 trove-tool-ocr = { workspace = true }
+trove-tool-snapshot = { workspace = true }
+trove-tool-webpage = { workspace = true }
 
 [tool.uv.workspace]
 members = ["packages/*"]

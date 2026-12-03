@@ -1,0 +1,10 @@
+ARG TROVE_CORE_IMAGE=trove-core:local
+FROM ${TROVE_CORE_IMAGE}
+
+USER root
+WORKDIR /app
+RUN uv sync --frozen --no-dev --package trove-tool-webpage \
+    && uv run --package trove-tool-webpage playwright install --with-deps chromium
+
+USER trove
+WORKDIR /var/lib/trove

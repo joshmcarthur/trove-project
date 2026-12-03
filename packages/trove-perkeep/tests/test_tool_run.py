@@ -12,6 +12,8 @@ from trove_perkeep import (
     RecordContext,
     ResponseTooLarge,
     Tool,
+    ToolBlob,
+    ToolOutput,
     run_tools,
     tool_run,
 )
@@ -226,6 +228,24 @@ def test_output_bytes_are_canonical_and_repeatable():
 
     assert first.blobs[a.output_ref] == second.blobs[b.output_ref]
     assert b" " not in first.blobs[a.output_ref]
+
+
+def test_tool_output_publishes_binary_blobs_and_refs():
+    def capture(tool_input):
+        return ToolOutput(
+            result={"title": "Example"},
+            blobs=(ToolBlob("archive", "text/html", b"<html>ok</html>"),),
+        )
+
+    client = Client()
+
+    (run,) = _run(client, _tool(run=capture))[2]
+
+    envelope = json.loads(client.blobs[run.output_ref])
+    archive = envelope["result"]["blobs"]["archive"]
+    assert archive["mimeType"] == "text/html"
+    assert archive["byteCount"] == 15
+    assert client.blobs[archive["ref"]] == b"<html>ok</html>"
 
 
 def test_retry_reuses_the_claimed_output_ref():
