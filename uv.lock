@@ -3,13 +3,14 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-02T22:34:38.975837Z"
+exclude-newer = "2026-12-02T23:14:27.433036Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
 members = [
     "trove",
     "trove-perkeep",
+    "trove-provider-openrouter",
     "trove-tool-colours",
     "trove-tool-crop",
     "trove-tool-document",
@@ -736,11 +737,17 @@ dependencies = [
     { name = "trove-tool-webpage" },
 ]
 
+[package.optional-dependencies]
+openrouter = [
+    { name = "trove-provider-openrouter" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "trove-perkeep" },
+    { name = "trove-provider-openrouter" },
     { name = "trove-tool-colours" },
     { name = "trove-tool-crop" },
     { name = "trove-tool-document" },
@@ -754,6 +761,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+    { name = "trove-provider-openrouter", marker = "extra == 'openrouter'", editable = "packages/trove-provider-openrouter" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
     { name = "trove-tool-document", editable = "packages/trove-tool-document" },
@@ -762,12 +770,14 @@ requires-dist = [
     { name = "trove-tool-video", editable = "packages/trove-tool-video" },
     { name = "trove-tool-webpage", editable = "packages/trove-tool-webpage" },
 ]
+provides-extras = ["openrouter"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+    { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
     { name = "trove-tool-document", editable = "packages/trove-tool-document" },
@@ -792,6 +802,25 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14" },
     { name = "websockets", specifier = ">=14" },
 ]
+
+[[package]]
+name = "trove-provider-openrouter"
+version = "0.1.0"
+source = { editable = "packages/trove-provider-openrouter" }
+dependencies = [
+    { name = "trove-perkeep" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "trove-perkeep", editable = "packages/trove-perkeep" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
 
 [[package]]
 name = "trove-tool-colours"
