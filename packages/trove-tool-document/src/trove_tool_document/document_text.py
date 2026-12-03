@@ -70,9 +70,7 @@ class _HTMLText(HTMLParser):
         self._in_title = False
         self._ignored_depth = 0
 
-    def handle_starttag(
-        self, tag: str, attrs: list[tuple[str, str | None]]
-    ) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
             self._in_title = True
         if tag in {"script", "style", "head"}:
@@ -110,9 +108,7 @@ def extract_document_text(tool_input: ToolInput) -> object:
         author = None
 
     if len(text) > options.text_limit:
-        raise ValueError(
-            f"document text exceeds text limit {options.text_limit}"
-        )
+        raise ValueError(f"document text exceeds text limit {options.text_limit}")
     if len(text) > MAX_TEXT_CHARS:
         raise ValueError(f"document text exceeds {MAX_TEXT_CHARS} characters")
 
@@ -151,9 +147,7 @@ def _extract_pdf(
     end = page_count if options.end_page is None else options.end_page
     end = min(end, page_count)
     if start >= page_count:
-        raise ValueError(
-            f"page range starts after PDF page count {page_count}"
-        )
+        raise ValueError(f"page range starts after PDF page count {page_count}")
     if end < options.start_page:
         raise ValueError("PDF page range is invalid")
 
@@ -167,9 +161,7 @@ def _extract_pdf(
         text_page.close()
         page.close()
         page_text = page_text.strip()
-        pages.append(
-            DocumentPage(page=page_number, offset=offset, text=page_text)
-        )
+        pages.append(DocumentPage(page=page_number, offset=offset, text=page_text))
         if chunks and page_text:
             separator = "\n\n" if options.preserve_layout else "\n"
             chunks.append(separator)
