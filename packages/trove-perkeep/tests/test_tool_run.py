@@ -1,6 +1,7 @@
 import hashlib
 import json
 import threading
+from importlib.metadata import PackageNotFoundError
 
 import pytest
 from pydantic import BaseModel
@@ -74,8 +75,8 @@ def test_truncated_content_is_never_published():
     assert [call[0] for call in client.calls] == ["fetch_file"]
 
 
-def _tool(name="count", run=_count):
-    return Tool(name, "1", "Count bytes.", Options, run)
+def _tool(name="count", run=_count, dependencies=()):
+    return Tool(name, "1", "Count bytes.", Options, run, dependencies=dependencies)
 
 
 def _decide(*tools, options=None):
@@ -128,7 +129,41 @@ def test_output_blob_is_uploaded_before_the_claim_refers_to_it():
         "options": {"shout": False},
         "result": {"bytes": 11, "shout": False},
     }
+
+
+def test_output_blob_publishes_declared_dependency_versions(monkeypatch):
+    from trove_perkeep import decision
+
+    monkeypatch.setattr(decision, "version", lambda name: "13.0.0")
+    client = Client()
+
+    record, _, (run,) = _run(
+        client,
+        _tool(dependencies=("Pillow",)),
+    )
+
+    envelope = json.loads(client.blobs[run.output_ref])
+    assert envelope["dependencies"] == {"Pillow": "13.0.0"}
     assert run.input_fingerprint == record.fingerprint()
+
+
+def test_missing_declared_dependency_is_a_permanent_tool_failure(monkeypatch):
+    from trove_perkeep import decision
+
+    def missing(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr(decision, "version", missing)
+    client = Client()
+
+    record, _, (run,) = _run(
+        client,
+        _tool(dependencies=("MissingToolDependency",)),
+    )
+
+    assert run.status == "failed"
+    assert run.output_ref is None
+    assert "MissingToolDependency" in run.error
 
 
 def test_output_bytes_are_canonical_and_repeatable():

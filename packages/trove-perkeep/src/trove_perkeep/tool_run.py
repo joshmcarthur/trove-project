@@ -2,11 +2,12 @@ import hashlib
 import json
 import threading
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError
 from typing import Literal
 
 from pydantic import BaseModel
 
-from .decision import Decision, Tool, ToolInput
+from .decision import Decision, Tool, ToolInput, dependency_versions
 from .perkeep_client import PerkeepClient, ResponseTooLarge
 from .perkeep_error import _DETAIL_LIMIT, PerkeepError
 from .record_context import RecordContext
@@ -115,21 +116,31 @@ def _envelope(
         published = options.model_dump(mode="json")
     except ValueError as error:
         raise _ToolFailure("failed", f"tool {tool.name} options: {error}") from error
+    try:
+        dependencies = dependency_versions(tool)
+    except PackageNotFoundError as error:
+        raise _ToolFailure(
+            "failed",
+            f"tool {tool.name} dependency {error.name} is not installed",
+        ) from error
     result = _execute(tool, ToolInput(record, options, content))
     try:
-        data = json.dumps(
-            {
-                "tool": tool.name,
-                "toolVersion": tool.version,
-                "input": {
-                    "ref": record.ref,
-                    "fileRef": record.file_ref,
-                    "contentRef": record.content_ref,
-                },
-                "inputFingerprint": fingerprint,
-                "options": published,
-                "result": result,
+        envelope = {
+            "tool": tool.name,
+            "toolVersion": tool.version,
+            "input": {
+                "ref": record.ref,
+                "fileRef": record.file_ref,
+                "contentRef": record.content_ref,
             },
+            "inputFingerprint": fingerprint,
+            "options": published,
+            "result": result,
+        }
+        if dependencies:
+            envelope["dependencies"] = dependencies
+        data = json.dumps(
+            envelope,
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,

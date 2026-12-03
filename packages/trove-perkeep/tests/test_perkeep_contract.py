@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -994,11 +995,23 @@ def test_extract_colours_runs_over_a_real_heic_capture(client):
     assert first.status == "written"
     output = json.loads(client.fetch_blob(first.output_ref))
     assert (output["tool"], output["toolVersion"]) == ("extract_colours", "1")
+    assert output["dependencies"] == {
+        "Pillow": version("Pillow"),
+        "pillow-heif": version("pillow-heif"),
+    }
     assert output["input"]["contentRef"] == captured.content_ref
     assert ColourResult.model_validate(output["result"]).colours
     reloaded = RecordContext.load(client, captured.permanode_ref)
     assert reloaded.attributes["trove-output-extract_colours"] == (first.output_ref,)
 
-    (again,) = run_tools(client, reloaded, _decide(reloaded, EXTRACT_COLOURS))
+    decision = _decide(reloaded, EXTRACT_COLOURS)
+    (again,) = run_tools(client, reloaded, decision)
 
     assert (again.status, again.output_ref) == ("reused", first.output_ref)
+    settle(client, reloaded, decision, (again,))
+    terminal = next(
+        value
+        for value in _decision_values(client, captured.permanode_ref)
+        if value["policy"] == "contract"
+    )
+    assert terminal["tools"][0]["dependencies"] == output["dependencies"]

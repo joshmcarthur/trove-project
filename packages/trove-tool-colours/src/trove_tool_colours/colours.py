@@ -124,4 +124,5 @@ EXTRACT_COLOURS = Tool(
     ),
     options=Options,
     run=extract_colours,
+    dependencies=("Pillow", "pillow-heif"),
 )
