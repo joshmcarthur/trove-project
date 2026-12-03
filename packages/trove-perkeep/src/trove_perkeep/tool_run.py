@@ -6,7 +6,13 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .decision import Decision, Tool, ToolInput, dependency_versions
+from .decision import (
+    Decision,
+    Tool,
+    ToolInput,
+    ToolOutput,
+    dependency_versions,
+)
 from .perkeep_client import PerkeepClient, ResponseTooLarge, verify_content
 from .perkeep_error import _DETAIL_LIMIT
 from .record_context import RecordContext
@@ -92,7 +98,7 @@ def run_tools(
         try:
             if tool.requires_content and content_failure is not None:
                 raise content_failure
-            envelope = _envelope(tool, options, record, fingerprint, content)
+            envelope = _envelope(client, tool, options, record, fingerprint, content)
             ref = client.upload_blob(envelope)
             attribute = f"trove-output-{tool.name}"
             reused = ref in record.attributes.get(attribute, ())
@@ -108,6 +114,7 @@ def run_tools(
 
 
 def _envelope(
+    client: PerkeepClient,
     tool: Tool,
     options: BaseModel,
     record: RecordContext,
@@ -129,6 +136,25 @@ def _envelope(
             f"tool {tool.name} dependency {error.name} is not installed",
         ) from error
     result = _execute(tool, ToolInput(record, options, content))
+    blob_refs: dict[str, object] = {}
+    if isinstance(result, ToolOutput):
+        output_result = result.result
+        for blob in result.blobs:
+            ref = client.upload_blob(blob.data)
+            blob_refs[blob.name] = {
+                "ref": ref,
+                "mimeType": blob.mime_type,
+                "byteCount": len(blob.data),
+            }
+        if isinstance(output_result, dict):
+            output_result = dict(output_result)
+            output_result["blobs"] = blob_refs
+        else:
+            raise _ToolFailure(
+                "failed",
+                f"tool {tool.name} result must be an object when blobs are returned",
+            )
+        result = output_result
     try:
         envelope = {
             "tool": tool.name,
