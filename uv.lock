@@ -3,13 +3,14 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-02T03:02:19.536066Z"
+exclude-newer = "2026-12-02T20:32:59.486818Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
 members = [
     "trove",
     "trove-perkeep",
+    "trove-provider-openrouter",
     "trove-tool-colours",
     "trove-tool-ocr",
 ]
@@ -638,11 +639,17 @@ dependencies = [
     { name = "trove-tool-ocr" },
 ]
 
+[package.optional-dependencies]
+openrouter = [
+    { name = "trove-provider-openrouter" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "trove-perkeep" },
+    { name = "trove-provider-openrouter" },
     { name = "trove-tool-colours" },
     { name = "trove-tool-ocr" },
     { name = "zensical" },
@@ -651,15 +658,18 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+    { name = "trove-provider-openrouter", marker = "extra == 'openrouter'", editable = "packages/trove-provider-openrouter" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
 ]
+provides-extras = ["openrouter"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+    { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
     { name = "zensical", specifier = ">=0.1.3" },
@@ -679,6 +689,25 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14" },
     { name = "websockets", specifier = ">=14" },
 ]
+
+[[package]]
+name = "trove-provider-openrouter"
+version = "0.1.0"
+source = { editable = "packages/trove-provider-openrouter" }
+dependencies = [
+    { name = "trove-perkeep" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "trove-perkeep", editable = "packages/trove-perkeep" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
 
 [[package]]
 name = "trove-tool-colours"
