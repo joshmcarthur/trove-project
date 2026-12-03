@@ -8,7 +8,9 @@ members = [
     "trove-perkeep",
     "trove-tool-colours",
     "trove-tool-crop",
+    "trove-tool-document",
     "trove-tool-ocr",
+    "trove-tool-video",
 ]
 
 [[package]]
@@ -633,7 +635,9 @@ dependencies = [
     { name = "trove-perkeep" },
     { name = "trove-tool-colours" },
     { name = "trove-tool-crop" },
+    { name = "trove-tool-document" },
     { name = "trove-tool-ocr" },
+    { name = "trove-tool-video" },
 ]
 
 [package.dev-dependencies]
@@ -643,7 +647,9 @@ dev = [
     { name = "trove-perkeep" },
     { name = "trove-tool-colours" },
     { name = "trove-tool-crop" },
+    { name = "trove-tool-document" },
     { name = "trove-tool-ocr" },
+    { name = "trove-tool-video" },
     { name = "zensical" },
 ]
 
@@ -652,7 +658,9 @@ requires-dist = [
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
+    { name = "trove-tool-document", editable = "packages/trove-tool-document" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
+    { name = "trove-tool-video", editable = "packages/trove-tool-video" },
 ]
 
 [package.metadata.requires-dev]
@@ -662,7 +670,9 @@ dev = [
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
+    { name = "trove-tool-document", editable = "packages/trove-tool-document" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
+    { name = "trove-tool-video", editable = "packages/trove-tool-video" },
     { name = "zensical", specifier = ">=0.1.3" },
 ]
 
@@ -713,6 +723,11 @@ source = { editable = "packages/trove-tool-crop" }
 dependencies = [
     { name = "pillow" },
     { name = "pillow-heif" },
+name = "trove-tool-document"
+version = "0.1.0"
+source = { editable = "packages/trove-tool-document" }
+dependencies = [
+    { name = "pypdfium2" },
     { name = "trove-perkeep" },
 ]
 
@@ -725,6 +740,7 @@ dev = [
 requires-dist = [
     { name = "pillow", specifier = "==13.0.0" },
     { name = "pillow-heif", specifier = "==1.9.0" },
+    { name = "pypdfium2", specifier = ">=5" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
 ]
 
@@ -756,6 +772,25 @@ requires-dist = [
     { name = "pytesseract", specifier = ">=0.3.13" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
+
+[[package]]
+name = "trove-tool-video"
+version = "0.1.0"
+source = { editable = "packages/trove-tool-video" }
+dependencies = [
+    { name = "trove-perkeep" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "trove-perkeep", editable = "packages/trove-perkeep" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]

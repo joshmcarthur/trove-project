@@ -24,6 +24,15 @@ class ResponseTooLarge(ValueError):
     """
 
 
+def verify_content(content: bytes, ref: str) -> None:
+    """Verify downloaded whole content against a supported Perkeep blob ref."""
+    algorithm, _, digest = ref.partition("-")
+    if algorithm not in {"sha1", "sha224", "sha256"}:
+        raise PerkeepError("fetch file", f"cannot verify content against {ref}")
+    if hashlib.new(algorithm, content).hexdigest() != digest:
+        raise PerkeepError("fetch file", f"content does not match {ref}")
+
+
 def is_blob_ref(value: object) -> bool:
     return isinstance(value, str) and _BLOB_REF.fullmatch(value) is not None
 
