@@ -17,5 +17,6 @@ nav = [
   { "Non-goals" = "non-goals.md" },
   { "Deletion and purge" = "deletion-and-purge.md" },
   { "Small-core inventory" = "small-core-inventory.md" },
+  { "Migration and rollback" = "migration-and-rollback.md" },
   { "Contributing" = "contributing.md" },
 ]
