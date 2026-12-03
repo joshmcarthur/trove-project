@@ -1,18 +1,15 @@
 # Trove
 
-Trove is a self-hosted, single-user collector. Send it a file or a link and it
-catalogues it into typed, linked, searchable items. Originals are never
-modified.
+Trove is a self-hosted, single-user collector backed by Perkeep. Perkeep owns
+blobs, permanodes, claims, index, search, signing, and archive operations.
+Trove observes captures, selects zero or more tools, and writes derived claims.
 
-You look at the collection on a wall. MCP is a later add-on. The Go tree was
-an event journal; this rewrite is a collector.
-
-Version 1 is a weekend build: ingest, a wall, palette extraction, and an agent
-that fills a handful of code-declared types.
+Perkeep stays available through Caddy at `/`. Trove is private and has no
+mandatory ingest endpoint or Trove wall/auth surface.
 
 | Page | Start here |
 |------|------------|
-| [Getting started](getting-started.md) | Install, first run, ingest, backup and restore, iOS Shortcut, two-week live test |
+| [Getting started](getting-started.md) | Start Perkeep/Caddy, direct capture, derived tools, and iOS Shortcut |
 | [Concepts](concepts.md) | Permanodes, claims, tools, policies, and derived output |
 | [Signing and producer provenance](signing-and-provenance.md) | Supported signer fallback, key boundaries, producer metadata and corrections |
 | [Specification](spec.md) | The v1 spec |

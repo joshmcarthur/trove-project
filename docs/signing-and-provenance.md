@@ -86,8 +86,7 @@ A human correction is a preferred claim. It must use:
 
 The normal latest-claim resolution is sufficient for the proven Perkeep
 workflow. A later human owner-signed value replaces an earlier agent-labelled
-value. A separate Trove human-over-agent rank resolver is not required for the
-supported policy.
+value. Trove does not provide a separate rank resolver.
 
 ## Credentials and access
 
@@ -115,7 +114,7 @@ Producer metadata explains why equivalent claims exist:
   `trove-producer=human`.
 
 Duplicate claims do not require deletion. Preserve their provenance and resolve
-the current value through normal Perkeep claim resolution and Trove rank policy.
+the current value through normal Perkeep claim resolution.
 
 ## Observation and recovery: bounded duplicates
 
