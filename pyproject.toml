@@ -26,6 +26,7 @@ dev = [
     "ruff",
     "pytest",
     "trove-perkeep",
+    "trove-tool-ocr",
     "trove-tool-colours",
     "zensical>=0.1.3",
 ]
@@ -44,6 +45,7 @@ trove-pdf = { workspace = true }
 trove-poster = { workspace = true }
 trove-token-auth = { workspace = true }
 trove-tool-colours = { workspace = true }
+trove-tool-ocr = { workspace = true }
 trove-unfurl = { workspace = true }
 trove-wall = { workspace = true }
 

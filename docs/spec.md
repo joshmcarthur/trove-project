@@ -175,6 +175,13 @@ do not copy core package source or signing configuration into the derived
 image. The derived process uses the same non-root UID/GID and `/var/lib/trove`
 work directory as core.
 
+The `ocr@1` derived tool uses the same entry-point contract. It accepts
+bounded JPEG, PNG, GIF, WebP, HEIC and PDF records. It returns canonical text,
+region coordinates, confidence, Tesseract engine version and language-pack
+metadata. It runs locally; provider credentials are not required. The derived
+image installs Tesseract and language packs, while the core image remains free
+of OCR dependencies.
+
 ## Provider-neutral decision model
 
 The model decision boundary is provider-neutral. It does not contain provider
