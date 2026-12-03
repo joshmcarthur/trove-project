@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/joshmcarthur/trove-project/compare/v0.1.0...v0.1.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* simplify the Perkeep capture API ([#307](https://github.com/joshmcarthur/trove-project/issues/307)) ([87cc915](https://github.com/joshmcarthur/trove-project/commit/87cc915a0bd8821ddfe20606e1efad8324a0c9c1))
+
 ## 0.1.0 (2026-12-02)
 
 
