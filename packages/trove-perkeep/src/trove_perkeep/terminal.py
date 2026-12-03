@@ -11,6 +11,7 @@ from .tool_run import ToolRun
 # Policy and tool limits keep a decision near 11 KiB at worst. This only guards
 # a value that cannot occur, and it is checked before any claim is written.
 MAX_DECISION_BYTES = 32 * 1024
+MAX_MODEL_DIAGNOSTICS = 32
 
 
 def recover_seen(
@@ -51,6 +52,7 @@ def settle(
     model: str | None = None,
     cost: float | None = None,
     provider: str | None = None,
+    diagnostics: tuple[str, ...] = (),
     force: bool = False,
 ) -> str | None:
     """Publish the terminal ``trove-decision``, then ``trove-seen``.
@@ -69,10 +71,11 @@ def settle(
     write a decision. The value holds the fingerprint and policy, which explains
     each copy, and resolved state does not change.
 
-    ``provider``, ``model`` and ``cost`` are not part of ``Policy``. The caller
-    that ran a model passes them here, and they appear only in the decision value, never
-    in the deterministic output blobs. A value cannot carry per-claim
-    ``trove-*`` attributes, so the decision JSON is the producer metadata.
+    ``provider``, ``model``, ``cost`` and model ``diagnostics`` are not part
+    of ``Policy``. The caller that ran a model passes them here, and they
+    appear only in the decision value, never in the deterministic output
+    blobs. A value cannot carry per-claim ``trove-*`` attributes, so the
+    decision JSON is the producer metadata.
 
     ``trove-seen`` is scoped to the policy identity, not the input. A capture
     edited while its tools ran is not reprocessed under the same policy version;
@@ -107,6 +110,7 @@ def settle(
             model,
             cost,
             provider,
+            diagnostics,
         )
         client.add_attribute(record.ref, "trove-decision", value)
     _mark_seen(client, record, identity, force=force)
@@ -177,6 +181,7 @@ def _encode(
     model: str | None,
     cost: float | None,
     provider: str | None = None,
+    diagnostics: tuple[str, ...] = (),
 ) -> str:
     if provider is not None and (
         not isinstance(provider, str) or not provider or len(provider) > 64
@@ -191,6 +196,15 @@ def _encode(
         or cost < 0
     ):
         raise ValueError("cost must be a finite non-negative number or None")
+    if (
+        not isinstance(diagnostics, tuple)
+        or len(diagnostics) > MAX_MODEL_DIAGNOSTICS
+        or any(not isinstance(value, str) or not value for value in diagnostics)
+    ):
+        raise ValueError(
+            f"diagnostics must be a tuple of at most {MAX_MODEL_DIAGNOSTICS} "
+            "non-empty strings"
+        )
     value = {
         "v": 1,
         "policy": decision.policy,
@@ -208,6 +222,10 @@ def _encode(
         "fingerprint": fingerprint,
         "tools": [_tool_decision(run) for run in runs],
         "diagnostics": [
+            {"source": "model", "message": diagnostic[:_DETAIL_LIMIT]}
+            for diagnostic in diagnostics
+        ]
+        + [
             {"tool": run.tool.name, "status": run.status, "error": run.error}
             for run in runs
             if not run.ok

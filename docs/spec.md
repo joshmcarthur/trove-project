@@ -19,13 +19,14 @@ Policies and tools receive `RecordContext`, not raw discovery or search
 payloads. It contains:
 
 - record permanode ref;
-- file-schema ref;
-- whole-content ref;
+- file-schema ref, or no file ref for a URL-only capture;
+- whole-content ref, or no content ref for a URL-only capture;
 - MIME type and filename;
 - resolved attributes;
 - canonical input fingerprint.
 
-Missing or ambiguous `camliContent` fails explicitly.
+Missing file content is valid only when the record has one valid HTTP(S) URL.
+Missing or ambiguous file and URL shapes fail explicitly.
 
 ## Observation and recovery
 
@@ -47,12 +48,39 @@ A policy is a name and version plus a catalog of declared tools. It returns zero
 or more validated tool choices. Empty choices are a terminal no-op.
 
 Tools declare their name, version, description, Pydantic options schema, and
-optional installed dependency distributions. They receive bounded content and
-must publish deterministic JSON results.
+optional installed dependency distributions. They also declare whether they
+require file content. A content-free tool may process a URL-only record. A
+content-required tool fails explicitly for that record.
+
+Tools receive bounded content and must publish deterministic JSON results.
 
 Tool entries are discovered from the `trove.tools` Python package entry-point
 group. A derived image can add a tool package without changing core package
 source.
+
+## Provider-neutral decision contract
+
+The provider-neutral model contract carries the policy identity, fingerprint,
+input refs, declared tool catalog, and bounded normalized parts:
+
+- text;
+- image;
+- video;
+- PDF or text document;
+- supported office or OpenDocument file;
+- HTTP(S) URL.
+
+URL-only records do not require `camliContent`. Verified file bytes may be sent
+as base64. The content limit is 16 MiB. Unsupported MIME types and oversized
+files fall back to metadata, URL, title, notes, MIME type, and filename.
+Invalid UTF-8 text uses replacement characters and is still bounded. The
+terminal decision records a model diagnostic for each fallback or truncation.
+
+Providers implement the contract outside the core package. Provider requests
+must treat capture text and media as untrusted data. Credentials, raw provider
+responses, request media, and tool output are not written to runtime logs or
+terminal claims. Terminal claims contain only bounded identities, refs,
+diagnostics, and cost.
 
 ## Provenance
 
@@ -66,7 +94,9 @@ Every Trove-derived claim includes stable provenance:
 - outcome and diagnostics;
 - cost when reported.
 
-Provider credentials and inline media bytes are not written to claims.
+Provider credentials and inline media bytes are not written to claims. Model
+diagnostics identify metadata fallback, normalization limits, and upstream
+identities without including media.
 
 ## Terminal state
 
