@@ -16,3 +16,6 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "trove_provider_openrouter"
+
+[project.entry-points."trove.decision_providers"]
+openrouter = "trove_provider_openrouter:OpenRouterCompleter"

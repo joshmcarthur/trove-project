@@ -84,6 +84,32 @@ docker compose -f deploy/perkeep/compose.yaml exec perkeep cat /var/lib/perkeep/
 
 Discovery is at `http://127.0.0.1:3179/?camli.mode=config`.
 
+## Optional decision providers
+
+The core runtime does not include provider SDKs or API credentials. Install a
+provider package in a derived runtime image. The OpenRouter-derived image uses:
+
+```bash
+docker build \
+  --build-arg TROVE_CORE_IMAGE=trove-core:local \
+  -f deploy/tool-images/Dockerfile.openrouter \
+  -t trove-openrouter:local .
+```
+
+Configure model decisions with provider-neutral environment variables:
+
+```bash
+TROVE_DECISION_PROVIDER=openrouter
+TROVE_DECISION_MODEL=google/gemini-decision-1
+TROVE_DECISION_API_KEY_FILE=/run/secrets/openrouter-api-key
+TROVE_DECISION_OPTIONS='{"mode":"decisions","threshold":0.5}'
+```
+
+Keep API keys outside source control and mounted read-only. Use the provider
+package's documented options for its API base, mode, timeout, and routing.
+The provider is opt-in, and provider-private record content is sent only after
+the provider-derived runtime receives an explicit key and egress network.
+
 ## Health and logs
 
 ```bash

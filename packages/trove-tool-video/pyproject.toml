@@ -7,6 +7,9 @@ dependencies = [
     "trove-perkeep",
 ]
 
+[external]
+dependencies = ["dep:deb/debian/ffmpeg"]
+
 [dependency-groups]
 dev = ["pytest"]
 
