@@ -1,0 +1,129 @@
+name: Trove derived tool
+description: Propose or implement one focused Trove derived tool.
+title: "[Tool]: "
+labels:
+  - enhancement
+  - v1
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for one derived tool. Do not use it for a provider
+        model, scheduler, result graph, or migration issue.
+
+  - type: input
+    id: parent
+    attributes:
+      label: Parent and module issues
+      description: List the program epic and module epic, for example #258 and #263.
+    validations:
+      required: true
+
+  - type: input
+    id: tool
+    attributes:
+      label: Tool name and version
+      description: Use a stable lowercase name and an explicit version, for example extract_colours@1.
+      placeholder: tool_name@1
+    validations:
+      required: true
+
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective
+      description: State the one derived operation this issue adds.
+    validations:
+      required: true
+
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Supported inputs
+      description: List MIME types, bounded file types, and required RecordContext fields.
+      placeholder: |
+        MIME types:
+        Required RecordContext fields:
+        Maximum input size:
+    validations:
+      required: true
+
+  - type: textarea
+    id: contract
+    attributes:
+      label: Tool contract
+      description: Define the Pydantic options shape and deterministic JSON result shape.
+      placeholder: |
+        Options:
+        Result:
+        Failure conditions:
+        Timeout behavior:
+    validations:
+      required: true
+
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and image
+      description: List pinned package, native-library, and derived-image dependencies.
+      placeholder: |
+        Python distributions:
+        Native libraries:
+        Base image:
+        Lock file:
+    validations:
+      required: true
+
+  - type: textarea
+    id: provenance
+    attributes:
+      label: Provenance
+      description: State the tool, model, policy, version, input, fingerprint, output, cost, and diagnostic fields.
+      placeholder: |
+        Tool identity:
+        Dependency versions:
+        Model or provider:
+        Policy and version:
+        Input refs and fingerprint:
+        Diagnostics and cost:
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Give measurable acceptance checks that fail before the tool is implemented.
+      placeholder: |
+        - [ ] Processes the fixture through Perkeep.
+        - [ ] Publishes a deterministic output blob.
+        - [ ] Writes terminal decision and trove-seen claims.
+        - [ ] Records exact tool and dependency versions.
+    validations:
+      required: true
+
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation and fixtures
+      description: List focused tests, Perkeep contract tests, container tests, and fixtures.
+    validations:
+      required: true
+
+  - type: textarea
+    id: security
+    attributes:
+      label: Security and migration effects
+      description: State credential, signing-key, network, data-bounds, purge, and migration effects. State "None" only if verified.
+    validations:
+      required: true
+
+  - type: textarea
+    id: non_goals
+    attributes:
+      label: Non-goals
+      description: Name adjacent behavior that this issue will not add.
+      placeholder: |
+        No worker isolation.
+        No old processor-package compatibility.
+        No migration or deletion.
