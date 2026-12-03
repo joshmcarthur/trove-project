@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -6,15 +7,19 @@ from trove_perkeep import (
     Decision,
     DecisionError,
     DecisionModel,
+    DecisionModelContent,
     DecisionModelOutput,
     DecisionModelResult,
     DocumentPart,
+    FilePart,
     ImagePart,
     Policy,
     RecordContext,
     TextPart,
     Tool,
     URLPart,
+    VideoPart,
+    decision_model_content,
     decision_model_request,
     pending_query,
 )
@@ -250,6 +255,17 @@ def test_decision_model_request_is_provider_neutral_and_bounded():
                 mime_type="application/pdf",
                 text="Bounded extracted text",
             ),
+            VideoPart(
+                kind="video",
+                mime_type="video/mp4",
+                ref=FILE_REF,
+            ),
+            FilePart(
+                kind="file",
+                mime_type="application/zip",
+                ref=FILE_REF,
+                file_name="capture.zip",
+            ),
             URLPart(kind="url", uri="https://example.com", title="Example"),
         ),
     )
@@ -266,6 +282,8 @@ def test_decision_model_request_is_provider_neutral_and_bounded():
         "text",
         "image",
         "document",
+        "video",
+        "file",
         "url",
     ]
     assert [tool.name for tool in request.tools] == [
@@ -292,6 +310,17 @@ def test_decision_model_request_is_provider_neutral_and_bounded():
             "exactly one",
         ),
         (lambda: URLPart(uri="ftp://example.com"), "HTTP or HTTPS"),
+        (lambda: VideoPart(mime_type="video/mp4"), "exactly one"),
+        (
+            lambda: VideoPart(
+                mime_type="video/mp4",
+                ref=FILE_REF,
+                data="AAAA",
+            ),
+            "exactly one",
+        ),
+        (lambda: VideoPart(mime_type="video/x-matroska", ref=FILE_REF), "unsupported"),
+        (lambda: FilePart(mime_type="application/zip"), "exactly one"),
         (
             lambda: ImagePart(mime_type="image/tiff", ref=FILE_REF),
             "unsupported",
@@ -301,6 +330,155 @@ def test_decision_model_request_is_provider_neutral_and_bounded():
 def test_invalid_multimodal_parts_fail_explicitly(build, detail):
     with pytest.raises(ValueError, match=detail):
         build()
+
+
+def test_decision_model_request_allows_url_only_record():
+    record = RecordContext(
+        ref=REF,
+        attributes={"url": ["https://example.com/"]},
+        file_ref=None,
+        content_ref=None,
+        mime_type=None,
+        file_name=None,
+    )
+
+    request = decision_model_request(
+        _policy({"tools": [], "reason": "x"}),
+        record,
+        (URLPart(uri="https://example.com/", title="Example"),),
+    )
+
+    assert request.input == {
+        "ref": REF,
+        "fileRef": None,
+        "contentRef": None,
+    }
+
+
+class ContentClient:
+    def __init__(self, content, error=None):
+        self.content = content
+        self.error = error
+        self.calls = []
+
+    def fetch_file(self, ref, max_bytes):
+        self.calls.append((ref, max_bytes))
+        if self.error is not None:
+            raise self.error
+        return self.content
+
+
+def _content_record(content, mime_type, *, file_name="capture.bin"):
+    ref = "sha224-" + hashlib.sha224(content).hexdigest()
+    return RecordContext(
+        ref=REF,
+        attributes={"title": ["Example"], "url": ["https://example.com/"]},
+        file_ref=FILE_REF,
+        content_ref=ref,
+        mime_type=mime_type,
+        file_name=file_name,
+    )
+
+
+@pytest.mark.parametrize(
+    ("mime_type", "expected_kind"),
+    [
+        ("image/png", "image"),
+        ("video/mp4", "video"),
+        ("application/pdf", "document"),
+        (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "file",
+        ),
+    ],
+)
+def test_decision_model_content_normalizes_verified_media(mime_type, expected_kind):
+    content = b"raw media"
+    record = _content_record(content, mime_type)
+    client = ContentClient(content)
+
+    normalized = decision_model_content(client, record)
+
+    assert isinstance(normalized, DecisionModelContent)
+    assert [part.kind for part in normalized.parts] == [
+        "text",
+        expected_kind,
+        "url",
+    ]
+    assert normalized.diagnostics == ()
+    assert client.calls == [(FILE_REF, 16 * 1024 * 1024)]
+
+
+def test_decision_model_content_decodes_bounded_text():
+    record = _content_record(b"<p>Hello</p>", "text/html", file_name="archive.html")
+
+    normalized = decision_model_content(ContentClient(b"<p>Hello</p>"), record)
+
+    assert normalized.parts[-2] == TextPart(text="<p>Hello</p>")
+
+
+def test_decision_model_content_uses_metadata_for_unsupported_or_large_files():
+    from trove_perkeep import ResponseTooLarge
+
+    unsupported = _content_record(b"binary", "application/zip")
+    normalized = decision_model_content(ContentClient(b"binary"), unsupported)
+    assert [part.kind for part in normalized.parts] == ["text", "url"]
+    assert normalized.diagnostics == (
+        "unsupported MIME type application/zip; metadata used",
+    )
+
+    oversized = decision_model_content(
+        ContentClient(b"", ResponseTooLarge("too big")), unsupported
+    )
+    assert [part.kind for part in oversized.parts] == ["text", "url"]
+    assert "metadata used" in oversized.diagnostics[0]
+
+
+def test_decision_model_content_rejects_truncated_content():
+    from trove_perkeep import PerkeepError
+
+    record = _content_record(b"expected", "image/png")
+
+    with pytest.raises(PerkeepError, match="does not match"):
+        decision_model_content(ContentClient(b"short"), record)
+
+
+def test_decision_model_content_handles_url_only_record_without_fetching():
+    record = RecordContext(
+        ref=REF,
+        attributes={"title": ["Example"], "url": ["https://example.com/"]},
+        file_ref=None,
+        content_ref=None,
+        mime_type=None,
+        file_name=None,
+    )
+    client = ContentClient(b"unused")
+
+    normalized = decision_model_content(client, record)
+
+    assert [part.kind for part in normalized.parts] == ["text", "url"]
+    assert client.calls == []
+
+
+def test_invalid_url_with_host_or_credentials_is_rejected():
+    with pytest.raises(ValueError, match="HTTP"):
+        URLPart(uri="https://")
+    with pytest.raises(ValueError, match="HTTP"):
+        URLPart(uri="https://user:secret@example.com/")
+
+
+def test_decision_model_request_rejects_partial_file_refs():
+    with pytest.raises(ValueError, match="both be present or absent"):
+        from trove_perkeep.decision import DecisionModelInput
+
+        DecisionModelInput(
+            policy="p",
+            policy_version="1",
+            fingerprint="x",
+            input={"ref": REF, "fileRef": FILE_REF, "contentRef": None},
+            tools=[],
+            parts=[TextPart(text="x")],
+        )
 
 
 def test_decision_model_reuses_policy_validation():
