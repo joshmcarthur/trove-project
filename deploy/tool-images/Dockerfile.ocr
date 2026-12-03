@@ -1,0 +1,16 @@
+ARG TROVE_CORE_IMAGE=trove-core:local
+FROM ${TROVE_CORE_IMAGE}
+
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+    && dpkg-query -W -f='${Package}=${Version}\n' \
+        tesseract-ocr tesseract-ocr-eng libtesseract5 2>/dev/null \
+        > /etc/trove-tesseract-packages.txt \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+RUN uv sync --frozen --no-dev --package trove-tool-ocr
+
+USER trove
+WORKDIR /var/lib/trove

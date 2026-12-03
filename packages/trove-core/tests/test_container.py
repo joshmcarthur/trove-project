@@ -164,3 +164,68 @@ def test_derived_image_discovers_the_colours_tool():
             _docker("image", "rm", derived_image)
         if core_created:
             _docker("image", "rm", core_image)
+
+
+def test_ocr_derived_image_runs_over_heic_fixture():
+    root = Path(__file__).resolve().parents[3]
+    suffix = uuid4().hex
+    core_image = f"trove-core-test:{suffix}"
+    ocr_image = f"trove-ocr-test:{suffix}"
+    container = f"trove-ocr-test-{suffix}"
+    core_created = ocr_created = container_created = False
+    try:
+        _docker("build", "--tag", core_image, str(root))
+        core_created = True
+        _docker(
+            "build",
+            "--build-arg",
+            f"TROVE_CORE_IMAGE={core_image}",
+            "--file",
+            str(root / "deploy/tool-images/Dockerfile.ocr"),
+            "--tag",
+            ocr_image,
+            str(root),
+        )
+        ocr_created = True
+        _docker(
+            "run",
+            "-d",
+            "--name",
+            container,
+            "-e",
+            "TROVE_PERKEEP_ORIGIN=http://127.0.0.1:1",
+            "-e",
+            "TROVE_PERKEEP_PASSWORD=test-only",
+            "-e",
+            "TROVE_PERKEEP_TIMEOUT=1",
+            ocr_image,
+        )
+        container_created = True
+        _wait_container(container)
+        fixture = root / "tests/fixtures/tiny.heic"
+        _docker("cp", str(fixture), f"{container}:/tmp/tiny.heic")
+        _docker(
+            "exec",
+            container,
+            "python",
+            "-c",
+            "from pathlib import Path; "
+            "from types import SimpleNamespace; "
+            "from trove_perkeep import discover_tools, ToolInput; "
+            "from trove_tool_ocr import OCR, Options; "
+            "assert [tool.name for tool in discover_tools()] == ['ocr']; "
+            "result = OCR.run(ToolInput("
+            "SimpleNamespace(mime_type='image/heic'), "
+            "Options(), "
+            "Path('/tmp/tiny.heic').read_bytes())); "
+            "assert result['engine'] == 'tesseract'; "
+            "assert result['engineVersion']; "
+            "assert isinstance(result['languagePacks'], dict)",
+        )
+    finally:
+        if container_created:
+            _docker("rm", "-f", container)
+        if ocr_created:
+            _docker("image", "rm", ocr_image)
+        if core_created:
+            _docker("image", "rm", core_image)

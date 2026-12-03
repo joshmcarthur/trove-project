@@ -1,0 +1,75 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+from PIL import Image
+from trove_perkeep import ToolInput
+from trove_tool_ocr import OCR, OCRResult, Options
+from trove_tool_ocr.ocr import ocr
+
+
+def test_ocr_declares_bounded_options_and_entry_point():
+    assert OCR.name == "ocr"
+    assert OCR.version == "1"
+    assert OCR.options is Options
+    assert OCR.dependencies == (
+        "Pillow",
+        "pillow-heif",
+        "pytesseract",
+        "pypdfium2",
+    )
+
+
+def test_ocr_runs_over_an_image(monkeypatch, tmp_path):
+    image = Image.new("RGB", (20, 10), "white")
+    record = SimpleNamespace(mime_type="image/png")
+
+    monkeypatch.setattr("trove_tool_ocr.ocr._open_image", lambda content: image)
+    monkeypatch.setattr(
+        "trove_tool_ocr.ocr.pytesseract.image_to_data",
+        lambda *args, **kwargs: {
+            "text": ["Hello"],
+            "conf": ["95"],
+            "left": [1],
+            "top": [2],
+            "width": [10],
+            "height": [3],
+        },
+    )
+    monkeypatch.setattr(
+        "trove_tool_ocr.ocr.pytesseract.get_tesseract_version",
+        lambda: "5.5.1",
+    )
+    monkeypatch.setattr(
+        "trove_tool_ocr.ocr.pytesseract.get_languages",
+        lambda config: ["eng"],
+    )
+    native = tmp_path / "tesseract-packages.txt"
+    native.write_text("tesseract-ocr=5.5.1\ntesseract-ocr-eng=1:5.5.1\n")
+    monkeypatch.setattr(
+        "trove_tool_ocr.ocr.Path",
+        lambda path: (
+            native if path == "/etc/trove-tesseract-packages.txt" else Path(path)
+        ),
+    )
+
+    result = OCRResult.model_validate(ocr(ToolInput(record, Options(), b"png")))
+
+    assert result.text == "Hello"
+    assert result.engine == "tesseract"
+    assert result.engineVersion == "5.5.1"
+    assert result.languagePacks == {
+        "tesseract-ocr": "5.5.1",
+        "tesseract-ocr-eng": "1:5.5.1",
+    }
+    assert result.regions[0].text == "Hello"
+
+
+def test_ocr_rejects_unsupported_mime():
+    record = SimpleNamespace(mime_type="application/octet-stream")
+
+    try:
+        ocr(ToolInput(record, Options(), b"unknown"))
+    except ValueError as error:
+        assert "unsupported OCR MIME type" in str(error)
+    else:
+        raise AssertionError("unsupported MIME was accepted")

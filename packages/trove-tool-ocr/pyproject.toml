@@ -1,0 +1,25 @@
+[project]
+name = "trove-tool-ocr"
+version = "0.1.0"
+description = "ocr tool for the Trove Perkeep tool loop"
+requires-python = ">=3.13"
+dependencies = [
+    "Pillow==13.0.0",
+    "pillow-heif==1.9.0",
+    "pypdfium2>=5",
+    "pytesseract>=0.3.13",
+    "trove-perkeep",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_tool_ocr"
+
+[project.entry-points."trove.tools"]
+ocr = "trove_tool_ocr:OCR"
