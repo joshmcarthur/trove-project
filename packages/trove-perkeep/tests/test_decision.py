@@ -5,9 +5,17 @@ from pydantic import BaseModel, ConfigDict
 from trove_perkeep import (
     Decision,
     DecisionError,
+    DecisionModel,
+    DecisionModelOutput,
+    DecisionModelResult,
+    DocumentPart,
+    ImagePart,
     Policy,
     RecordContext,
+    TextPart,
     Tool,
+    URLPart,
+    decision_model_request,
     pending_query,
 )
 from trove_perkeep.perkeep_error import _DETAIL_LIMIT
@@ -227,6 +235,124 @@ def test_policy_catalog_is_bounded():
     Policy("p", "1", tools[:16], lambda _: {})
     with pytest.raises(ValueError, match="more than 16 tools"):
         Policy("p", "1", tools, lambda _: {})
+
+
+def test_decision_model_request_is_provider_neutral_and_bounded():
+    policy = _policy({"tools": [], "reason": "x"})
+    request = decision_model_request(
+        policy,
+        _record(),
+        (
+            TextPart(text="Find text"),
+            ImagePart(kind="image", mime_type="image/heic", ref=FILE_REF),
+            DocumentPart(
+                kind="document",
+                mime_type="application/pdf",
+                text="Bounded extracted text",
+            ),
+            URLPart(kind="url", uri="https://example.com", title="Example"),
+        ),
+    )
+
+    assert request.policy == "image-policy"
+    assert request.policy_version == "3"
+    assert request.fingerprint == _record().fingerprint()
+    assert request.input == {
+        "ref": REF,
+        "fileRef": FILE_REF,
+        "contentRef": WHOLE_REF,
+    }
+    assert [part.kind for part in request.parts] == [
+        "text",
+        "image",
+        "document",
+        "url",
+    ]
+    assert [tool.name for tool in request.tools] == [
+        "extract_colours",
+        "ocr",
+        "page_snapshot",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("build", "detail"),
+    [
+        (lambda: ImagePart(mime_type="image/png"), "exactly one"),
+        (
+            lambda: ImagePart(
+                mime_type="image/png",
+                ref=FILE_REF,
+                data="aGVsbG8=",
+            ),
+            "exactly one",
+        ),
+        (
+            lambda: DocumentPart(mime_type="application/pdf"),
+            "exactly one",
+        ),
+        (lambda: URLPart(uri="ftp://example.com"), "HTTP or HTTPS"),
+        (
+            lambda: ImagePart(mime_type="image/tiff", ref=FILE_REF),
+            "unsupported",
+        ),
+    ],
+)
+def test_invalid_multimodal_parts_fail_explicitly(build, detail):
+    with pytest.raises(ValueError, match=detail):
+        build()
+
+
+def test_decision_model_reuses_policy_validation():
+    seen = []
+
+    def complete(request):
+        seen.append(request)
+        return DecisionModelResult(
+            provider="openai",
+            model="gpt-x",
+            output=DecisionModelOutput(
+                tools=[{"name": "ocr", "options": {}}],
+                reason="text is present",
+            ),
+            cost=0.25,
+            diagnostics=["bounded image"],
+        )
+
+    policy = _policy(None, (OCR,))
+    model = DecisionModel("openai", "gpt-x", complete)
+
+    decision, result = model.decide(
+        policy,
+        _record(),
+        (TextPart(text="Read this"),),
+    )
+
+    assert seen[0].policy == "image-policy"
+    assert decision.tools[0].tool == OCR
+    assert decision.reason == "text is present"
+    assert (result.provider, result.model, result.cost) == (
+        "openai",
+        "gpt-x",
+        0.25,
+    )
+    assert result.diagnostics == ["bounded image"]
+
+
+def test_decision_model_rejects_result_provider_mismatch():
+    def complete(_request):
+        return DecisionModelResult(
+            provider="anthropic",
+            model="claude-x",
+            output=DecisionModelOutput(tools=[], reason="no tools"),
+        )
+
+    model = DecisionModel("openai", "gpt-x", complete)
+
+    with pytest.raises(DecisionError, match="provider/model"):
+        model.decide(
+            _policy({"tools": [], "reason": "x"}), _record(), (TextPart(text="x"),)
+        )
 
 
 @pytest.mark.parametrize(
