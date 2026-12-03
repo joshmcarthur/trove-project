@@ -47,10 +47,9 @@ WEBSOCKET = "/my-search/camli/search/ws"
 
 
 def _compose(project: str, *args: str, check: bool = True) -> str:
-    env = {k: v for k, v in os.environ.items() if k != "COMPOSE_PROFILES"}
     result = subprocess.run(
         ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), *args],
-        env={**env, "TROVE_PERKEEP_PORT": "0"},
+        env={**os.environ, "TROVE_PERKEEP_PORT": "0"},
         text=True,
         capture_output=True,
         timeout=600,
@@ -373,6 +372,13 @@ def _pending(client, policy: str, limit: int | None = None) -> list[str]:
     return _refs(client.search_pages(pending_query(policy, limit)))
 
 
+CORE_POLICY_MARKER = "trove-core@1"
+
+
+def _test_seen_values(attrs) -> set[str]:
+    return set(attrs.get("trove-seen", ())) - {CORE_POLICY_MARKER}
+
+
 def _claim_at(client, permanode: str, claim_type: str, attr: str, value: str, date):
     """Publish a signed claim with an explicit claimDate (the client has none)."""
     unsigned = {
@@ -502,7 +508,7 @@ def test_late_duplicate_seen_marker_leaves_resolved_state_unchanged(client):
     client.add_attribute(record, "trove-seen", policy)  # slow worker, late
 
     attrs = client.describe(record)["permanode"]["attr"]
-    assert set(attrs["trove-seen"]) == {policy}
+    assert _test_seen_values(attrs) == {policy}
     assert _pending(client, policy) == []
 
 
@@ -677,7 +683,7 @@ def test_two_workers_may_both_dispatch_and_converge_on_one_marker(sidecar, clien
 
     assert results == [[record], [record]]  # duplicate dispatch is accepted
     attrs = client.describe(record)["permanode"]["attr"]
-    assert set(attrs["trove-seen"]) == {policy}
+    assert _test_seen_values(attrs) == {policy}
     assert _pending(client, policy) == []
 
 
@@ -699,7 +705,7 @@ def test_policy_versions_use_distinct_exact_markers(client):
     client.add_attribute(record, "trove-seen", v2)
 
     attrs = client.describe(record)["permanode"]["attr"]
-    assert sorted(attrs["trove-seen"]) == sorted([v1, v2])
+    assert sorted(_test_seen_values(attrs)) == sorted([v1, v2])
     assert _pending(client, v2) == []
     assert _pending(client, v10) == [record]
 
@@ -835,9 +841,12 @@ def _settle_flow(client, ref, policy_name, version, model=None):
     return settle(client, record, decision, runs, model=model)
 
 
-def _decision_values(client, ref) -> list[dict]:
+def _decision_values(client, ref, policy: str | None = None) -> list[dict]:
     attrs = RecordContext.load(client, ref).attributes
-    return [json.loads(value) for value in attrs["trove-decision"]]
+    values = [json.loads(value) for value in attrs["trove-decision"]]
+    if policy is None:
+        return values
+    return [value for value in values if value["policy"] == policy]
 
 
 def test_terminal_decision_then_seen_drops_the_record_from_pending(client):
@@ -854,8 +863,8 @@ def test_terminal_decision_then_seen_drops_the_record_from_pending(client):
 
     assert ref not in _pending(client, f"{name}@1")
     record = RecordContext.load(client, ref)
-    assert record.attributes["trove-seen"] == (f"{name}@1",)
-    (decision,) = _decision_values(client, ref)
+    assert tuple(sorted(_test_seen_values(record.attributes))) == (f"{name}@1",)
+    (decision,) = _decision_values(client, ref, name)
     assert decision["outcome"] == "success" and decision["model"] == "contract-model"
     assert (
         decision["policy"] == name and decision["fingerprint"] == record.fingerprint()
@@ -898,14 +907,14 @@ def test_terminal_without_seen_recovers_by_writing_only_the_marker(client):
 
     assert twin in _pending(client, identity)
     reloaded = RecordContext.load(client, twin)
-    assert len(reloaded.attributes["trove-decision"]) == 1
-    assert "trove-seen" not in reloaded.attributes
+    assert len(_decision_values(client, twin, name)) == 1
+    assert identity not in reloaded.attributes.get("trove-seen", ())
 
     assert recover_seen(client, reloaded, identity) is True
 
     after = RecordContext.load(client, twin)
-    assert len(after.attributes["trove-decision"]) == 1
-    assert after.attributes["trove-seen"] == (identity,)
+    assert len(_decision_values(client, twin, name)) == 1
+    assert identity in after.attributes["trove-seen"]
     assert twin not in _pending(client, identity)
     assert len(after.attributes["trove-output-text_stats"]) == 1
 
@@ -926,8 +935,8 @@ def test_new_policy_version_keeps_history_and_reenters_pending(client):
 
     assert ref not in _pending(client, f"{name}@2")
     attrs = RecordContext.load(client, ref).attributes
-    assert sorted(attrs["trove-seen"]) == [f"{name}@1", f"{name}@2"]
-    assert sorted(d["policyVersion"] for d in _decision_values(client, ref)) == [
+    assert sorted(_test_seen_values(attrs)) == [f"{name}@1", f"{name}@2"]
+    assert sorted(d["policyVersion"] for d in _decision_values(client, ref, name)) == [
         "1",
         "2",
     ]
@@ -953,9 +962,9 @@ def test_duplicate_settlement_keeps_resolved_state_and_provenance(client):
 
     assert ref not in _pending(client, identity)
     after = RecordContext.load(client, ref)
-    assert set(after.attributes["trove-seen"]) == {identity}
+    assert _test_seen_values(after.attributes) == {identity}
     assert len(after.attributes["trove-output-text_stats"]) >= 1
-    for value in _decision_values(client, ref):
+    for value in _decision_values(client, ref, name):
         assert value["fingerprint"] == after.fingerprint()
         assert (value["policy"], value["policyVersion"]) == (name, "1")
 
