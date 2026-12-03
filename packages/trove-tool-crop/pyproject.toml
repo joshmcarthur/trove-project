@@ -1,0 +1,23 @@
+[project]
+name = "trove-tool-crop"
+version = "0.1.0"
+description = "crop_region tool for the Trove Perkeep tool loop"
+requires-python = ">=3.13"
+dependencies = [
+    "Pillow==13.0.0",
+    "pillow-heif==1.9.0",
+    "trove-perkeep",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_tool_crop"
+
+[project.entry-points."trove.tools"]
+crop_region = "trove_tool_crop:CROP_REGION"

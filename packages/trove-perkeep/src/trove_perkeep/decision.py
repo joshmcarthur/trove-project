@@ -1,8 +1,11 @@
+import base64
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, entry_points, version
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -13,6 +16,11 @@ from pydantic import (
     model_validator,
 )
 
+from .perkeep_client import (
+    PerkeepClient,
+    ResponseTooLarge,
+    verify_content,
+)
 from .perkeep_error import _DETAIL_LIMIT
 from .record_context import RecordContext
 
@@ -27,9 +35,11 @@ MAX_TOOLS = 16
 MAX_IDENTITY_CHARS = 64
 MAX_MODEL_PARTS = 16
 MAX_MODEL_TEXT_CHARS = 64 * 1024
-MAX_MODEL_DATA_CHARS = 16 * 1024 * 1024
+MAX_MODEL_CONTENT_BYTES = 16 * 1024 * 1024
+MAX_MODEL_DATA_CHARS = 24 * 1024 * 1024
 MAX_MODEL_URL_CHARS = 4096
 MAX_MODEL_REF_CHARS = 128
+MAX_MODEL_DIAGNOSTICS = 16
 
 
 class TextPart(BaseModel):
@@ -76,6 +86,7 @@ class DocumentPart(BaseModel):
     ref: str | None = Field(default=None, max_length=MAX_MODEL_REF_CHARS)
     data: str | None = Field(default=None, max_length=MAX_MODEL_DATA_CHARS)
     text: str | None = Field(default=None, max_length=MAX_MODEL_TEXT_CHARS)
+    file_name: str | None = Field(default=None, max_length=MAX_MODEL_REF_CHARS)
 
     @field_validator("mime_type")
     @classmethod
@@ -92,6 +103,44 @@ class DocumentPart(BaseModel):
         return self
 
 
+class VideoPart(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    kind: Literal["video"] = "video"
+    mime_type: str
+    ref: str | None = Field(default=None, max_length=MAX_MODEL_REF_CHARS)
+    data: str | None = Field(default=None, max_length=MAX_MODEL_DATA_CHARS)
+
+    @field_validator("mime_type")
+    @classmethod
+    def validate_mime_type(cls, value: str) -> str:
+        if value not in {"video/mp4", "video/webm", "video/quicktime", "video/mpeg"}:
+            raise ValueError("unsupported video MIME type")
+        return value
+
+    @model_validator(mode="after")
+    def validate_content(self) -> "VideoPart":
+        if (self.ref is None) == (self.data is None):
+            raise ValueError("video part requires exactly one of ref or data")
+        return self
+
+
+class FilePart(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    kind: Literal["file"] = "file"
+    mime_type: str = Field(min_length=1, max_length=MAX_MODEL_REF_CHARS)
+    ref: str | None = Field(default=None, max_length=MAX_MODEL_REF_CHARS)
+    data: str | None = Field(default=None, max_length=MAX_MODEL_DATA_CHARS)
+    file_name: str | None = Field(default=None, max_length=MAX_MODEL_REF_CHARS)
+
+    @model_validator(mode="after")
+    def validate_content(self) -> "FilePart":
+        if (self.ref is None) == (self.data is None):
+            raise ValueError("file part requires exactly one of ref or data")
+        return self
+
+
 class URLPart(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -102,13 +151,19 @@ class URLPart(BaseModel):
     @field_validator("uri")
     @classmethod
     def validate_uri(cls, value: str) -> str:
-        if not value.startswith(("http://", "https://")):
+        parts = urlsplit(value)
+        if (
+            parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+        ):
             raise ValueError("URL part must use HTTP or HTTPS")
         return value
 
 
 DecisionModelPart = Annotated[
-    TextPart | ImagePart | DocumentPart | URLPart,
+    TextPart | ImagePart | DocumentPart | VideoPart | FilePart | URLPart,
     Field(discriminator="kind"),
 ]
 
@@ -120,6 +175,7 @@ class ToolDescription(BaseModel):
     version: str
     description: str
     options: dict[str, Any]
+    requires_content: bool = True
 
 
 class DecisionModelInput(BaseModel):
@@ -128,7 +184,7 @@ class DecisionModelInput(BaseModel):
     policy: str
     policy_version: str
     fingerprint: str
-    input: dict[str, str]
+    input: dict[str, str | None]
     tools: list[ToolDescription] = Field(max_length=MAX_TOOLS)
     parts: list[DecisionModelPart] = Field(
         min_length=1,
@@ -137,12 +193,19 @@ class DecisionModelInput(BaseModel):
 
     @field_validator("input")
     @classmethod
-    def validate_input(cls, value: dict[str, str]) -> dict[str, str]:
+    def validate_input(cls, value: dict[str, str | None]) -> dict[str, str | None]:
         required = {"ref", "fileRef", "contentRef"}
         if set(value) != required:
             raise ValueError("input must contain ref, fileRef and contentRef")
-        if any(not isinstance(item, str) or not item for item in value.values()):
-            raise ValueError("input refs must be non-empty strings")
+        ref = value["ref"]
+        if not isinstance(ref, str) or not ref:
+            raise ValueError("input ref must be a non-empty string")
+        file_ref = value["fileRef"]
+        content_ref = value["contentRef"]
+        if (file_ref is None) != (content_ref is None):
+            raise ValueError("fileRef and contentRef must both be present or absent")
+        if file_ref is not None and (not file_ref or not content_ref):
+            raise ValueError("file refs must be non-empty strings")
         return value
 
 
@@ -180,16 +243,23 @@ class DecisionModelResult(BaseModel):
 
 
 @dataclass(frozen=True)
+class DecisionModelContent:
+    parts: tuple[DecisionModelPart, ...]
+    diagnostics: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class ToolInput:
     """What a tool run sees: one bounded record, its options and its content.
 
-    ``content`` is the record's whole file content, read within a size limit.
-    A tool never receives the Perkeep client.
+    ``content`` is the record's whole file content, read within a size limit,
+    or ``None`` for a tool that declares ``requires_content=False``. A tool
+    never receives the Perkeep client.
     """
 
     record: RecordContext
     options: BaseModel
-    content: bytes
+    content: bytes | None
 
 
 @dataclass(frozen=True)
@@ -230,6 +300,7 @@ class Tool:
     options: type[BaseModel]
     run: Callable[[ToolInput], object]
     dependencies: tuple[str, ...] = ()
+    requires_content: bool = True
 
     def __post_init__(self) -> None:
         _require_text("tool name", self.name)
@@ -245,6 +316,8 @@ class Tool:
             raise ValueError(f"tool {self.name} options must be a pydantic model")
         if not callable(self.run):
             raise ValueError(f"tool {self.name} run must be callable")
+        if not isinstance(self.requires_content, bool):
+            raise ValueError(f"tool {self.name} requires_content must be a boolean")
         if not isinstance(self.dependencies, tuple):
             raise ValueError(f"tool {self.name} dependencies must be a tuple")
         names = []
@@ -425,6 +498,7 @@ def decision_model_request(
             version=tool.version,
             description=tool.description,
             options=tool.options.model_json_schema(),
+            requires_content=tool.requires_content,
         )
         for tool in policy.tools
     ]
@@ -440,6 +514,133 @@ def decision_model_request(
         tools=tool_descriptions,
         parts=list(parts),
     )
+
+
+def decision_model_content(
+    client: PerkeepClient, record: RecordContext
+) -> DecisionModelContent:
+    """Build bounded model parts from metadata and verified Perkeep content."""
+    parts: list[DecisionModelPart] = []
+    diagnostics: list[str] = []
+    metadata = {
+        "record": record.ref,
+        "fileName": record.file_name,
+        "mimeType": record.mime_type,
+        "title": _attribute_text(record, "title"),
+        "notes": _attribute_text(record, "notes"),
+    }
+    parts.append(
+        TextPart(
+            text="Record metadata: "
+            + json.dumps(
+                {key: value for key, value in metadata.items() if value is not None},
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+        )
+    )
+    if record.file_ref is not None and record.content_ref is not None:
+        try:
+            content = client.fetch_file(record.file_ref, MAX_MODEL_CONTENT_BYTES)
+        except ResponseTooLarge:
+            diagnostics.append(
+                f"content exceeds {MAX_MODEL_CONTENT_BYTES} bytes; metadata used"
+            )
+        else:
+            verify_content(content, record.content_ref)
+            media, detail = _content_part(record, content)
+            if media is not None:
+                parts.append(media)
+            if detail is not None:
+                diagnostics.append(detail)
+    for uri in record.attributes.get("url", ()):
+        try:
+            parts.append(URLPart(uri=uri, title=_attribute_text(record, "title")))
+        except ValueError:
+            diagnostics.append("invalid URL metadata omitted")
+    if len(parts) > MAX_MODEL_PARTS:
+        diagnostics.append(f"model parts limited to {MAX_MODEL_PARTS}")
+        parts = parts[:MAX_MODEL_PARTS]
+    if len(diagnostics) > MAX_MODEL_DIAGNOSTICS:
+        diagnostics = diagnostics[: MAX_MODEL_DIAGNOSTICS - 1] + [
+            "model diagnostics limited"
+        ]
+    return DecisionModelContent(tuple(parts), tuple(diagnostics))
+
+
+def _attribute_text(record: RecordContext, name: str) -> str | None:
+    values = record.attributes.get(name, ())
+    if not values:
+        return None
+    return " | ".join(values)[:4096] or None
+
+
+def _content_part(
+    record: RecordContext, content: bytes
+) -> tuple[DecisionModelPart | None, str | None]:
+    mime_type = (record.mime_type or "").partition(";")[0].strip().lower()
+    data = base64.b64encode(content).decode()
+    if mime_type in {
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "image/webp",
+        "image/heic",
+        "image/heif",
+    }:
+        return ImagePart(mime_type=mime_type, data=data), None
+    if mime_type in {"video/mp4", "video/webm", "video/quicktime", "video/mpeg"}:
+        return VideoPart(mime_type=mime_type, data=data), None
+    if mime_type == "application/pdf":
+        return (
+            DocumentPart(
+                mime_type=mime_type,
+                data=data,
+                file_name=record.file_name,
+            ),
+            None,
+        )
+    text_types = {
+        "application/json",
+        "application/x-mimearchive",
+        "application/xml",
+        "message/rfc822",
+        "multipart/related",
+        "text/csv",
+        "text/html",
+        "text/markdown",
+        "text/plain",
+    }
+    if mime_type in text_types:
+        decoded = content.decode("utf-8", errors="replace")
+        diagnostic = None
+        if len(decoded) > MAX_MODEL_TEXT_CHARS:
+            decoded = decoded[:MAX_MODEL_TEXT_CHARS]
+            diagnostic = f"text content limited to {MAX_MODEL_TEXT_CHARS} characters"
+        return TextPart(text=decoded or "(empty text file)"), diagnostic
+    office_types = {
+        "application/msword",
+        "application/rtf",
+        "application/vnd.ms-excel",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.oasis.opendocument.presentation",
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.oasis.opendocument.text",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    if mime_type in office_types:
+        return (
+            FilePart(
+                mime_type=mime_type,
+                data=data,
+                file_name=record.file_name,
+            ),
+            None,
+        )
+    detail = f"unsupported MIME type {mime_type or '(missing)'}; metadata used"
+    return None, detail
 
 
 class _Choice(BaseModel):

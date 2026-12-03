@@ -83,15 +83,29 @@ def test_attributes_are_read_only_and_detached_from_the_payload():
     assert context.attributes["title"] == ("Example Domain",)
 
 
-def test_missing_camli_content_names_the_record():
+def test_url_only_capture_maps_to_context_without_file():
     record = _record()
     del record["permanode"]["attr"]["camliContent"]
+    client = Client(record, FILE)
+
+    context = RecordContext.load(client, REF)
+
+    assert (context.file_ref, context.content_ref) == (None, None)
+    assert (context.mime_type, context.file_name) == (None, None)
+    assert context.attributes["url"] == ("https://example.com/",)
+    assert client.described == [REF]
+
+
+def test_missing_content_and_url_names_the_record():
+    record = _record()
+    del record["permanode"]["attr"]["camliContent"]
+    del record["permanode"]["attr"]["url"]
 
     with pytest.raises(RecordShapeError) as raised:
         _context(record)
 
     assert REF in str(raised.value)
-    assert "has no camliContent" in str(raised.value)
+    assert "has no camliContent or URL" in str(raised.value)
     assert raised.value.operation == "load record context"
     assert isinstance(raised.value, PerkeepError)
 
@@ -104,6 +118,19 @@ def test_ambiguous_camli_content_names_every_value():
     assert "ambiguous camliContent" in str(raised.value)
     assert FILE_REF in str(raised.value)
     assert other in str(raised.value)
+
+
+def test_url_only_capture_rejects_ambiguous_or_invalid_urls():
+    other = "https://other.example/"
+    record = _record()
+    del record["permanode"]["attr"]["camliContent"]
+
+    with pytest.raises(RecordShapeError, match="ambiguous URL") as raised:
+        _context(_record(camliContent=[], url=["https://example.com/", other]))
+    assert other in str(raised.value)
+
+    with pytest.raises(RecordShapeError, match="valid HTTP"):
+        _context(_record(camliContent=[], url=["perkeep://private"]))
 
 
 @pytest.mark.parametrize(
@@ -162,6 +189,18 @@ def test_direct_construction_keeps_attributes_read_only():
     assert context.attributes["title"] == ("x",)
     with pytest.raises(TypeError):
         context.attributes["title"] = ("y",)
+
+
+def test_direct_construction_rejects_one_missing_content_ref():
+    with pytest.raises(ValueError, match="both be present or absent"):
+        RecordContext(
+            ref=REF,
+            attributes={"url": ["https://example.com/"]},
+            file_ref=FILE_REF,
+            content_ref=None,
+            mime_type=None,
+            file_name=None,
+        )
 
 
 def test_fingerprint_inputs_are_canonical():

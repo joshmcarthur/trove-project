@@ -1,4 +1,3 @@
-import hashlib
 import json
 import threading
 from dataclasses import dataclass
@@ -14,8 +13,8 @@ from .decision import (
     ToolOutput,
     dependency_versions,
 )
-from .perkeep_client import PerkeepClient, ResponseTooLarge
-from .perkeep_error import _DETAIL_LIMIT, PerkeepError
+from .perkeep_client import PerkeepClient, ResponseTooLarge, verify_content
+from .perkeep_error import _DETAIL_LIMIT
 from .record_context import RecordContext
 
 MAX_CONTENT_BYTES = 16 * 1024 * 1024
@@ -81,18 +80,24 @@ def run_tools(
         return ()
     fingerprint = record.fingerprint()
     content: bytes | None = None
-    oversize = None
-    try:
-        content = client.fetch_file(record.file_ref, MAX_CONTENT_BYTES)
-        _verify(content, record.content_ref)
-    except ResponseTooLarge as error:
-        oversize = _ToolFailure("failed", str(error))
+    content_failure = None
+    if any(choice.tool.requires_content for choice in decision.tools):
+        if record.file_ref is None or record.content_ref is None:
+            content_failure = _ToolFailure(
+                "failed", "record has no file content for this tool"
+            )
+        else:
+            try:
+                content = client.fetch_file(record.file_ref, MAX_CONTENT_BYTES)
+                verify_content(content, record.content_ref)
+            except ResponseTooLarge as error:
+                content_failure = _ToolFailure("failed", str(error))
     runs = []
     for choice in decision.tools:
         tool, options = choice.tool, choice.options
         try:
-            if content is None:
-                raise oversize
+            if tool.requires_content and content_failure is not None:
+                raise content_failure
             envelope = _envelope(client, tool, options, record, fingerprint, content)
             ref = client.upload_blob(envelope)
             attribute = f"trove-output-{tool.name}"
@@ -114,7 +119,7 @@ def _envelope(
     options: BaseModel,
     record: RecordContext,
     fingerprint: str,
-    content: bytes,
+    content: bytes | None,
 ) -> bytes:
     """Run the tool and return its canonical output bytes."""
     # Serialise options first, so a tool that mutates them cannot change the
@@ -220,11 +225,3 @@ def _execute(tool: Tool, tool_input: ToolInput) -> object:
     if not succeeded:
         raise _ToolFailure("failed", str(value))
     return value
-
-
-def _verify(content: bytes, ref: str) -> None:
-    algorithm, _, digest = ref.partition("-")
-    if algorithm not in {"sha1", "sha224", "sha256"}:
-        raise PerkeepError("fetch file", f"cannot verify content against {ref}")
-    if hashlib.new(algorithm, content).hexdigest() != digest:
-        raise PerkeepError("fetch file", f"content does not match {ref}")
