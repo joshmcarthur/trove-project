@@ -40,9 +40,7 @@ def test_extracts_bounded_metadata(monkeypatch):
         lambda: "ffprobe version 6.1",
     )
 
-    result = VideoMetadataResult.model_validate(
-        video_metadata(_tool_input())
-    )
+    result = VideoMetadataResult.model_validate(video_metadata(_tool_input()))
 
     assert result.container == "mov,mp4,m4a,3gp,3g2,mj2"
     assert result.codecs == ["aac", "h264"]

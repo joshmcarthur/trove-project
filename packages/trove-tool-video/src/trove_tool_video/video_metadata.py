@@ -75,13 +75,9 @@ def video_metadata(tool_input: ToolInput) -> object:
     if mime_type not in MIME_TYPES:
         raise ValueError(f"unsupported video MIME type {mime_type!r}")
     if len(tool_input.content) > MAX_BYTES:
-        raise ValueError(
-            f"video exceeds {MAX_BYTES} bytes"
-        )
+        raise ValueError(f"video exceeds {MAX_BYTES} bytes")
     if options.poster_timestamp > MAX_DURATION_SECONDS:
-        raise ValueError(
-            f"poster timestamp exceeds {MAX_DURATION_SECONDS} seconds"
-        )
+        raise ValueError(f"poster timestamp exceeds {MAX_DURATION_SECONDS} seconds")
 
     probe = _ffprobe(tool_input.content)
     format_data = probe.get("format")
@@ -94,23 +90,21 @@ def video_metadata(tool_input: ToolInput) -> object:
         raise ValueError("ffprobe did not report a container")
 
     video_streams = [
-        stream for stream in streams
+        stream
+        for stream in streams
         if isinstance(stream, dict) and stream.get("codec_type") == "video"
     ]
     codecs = sorted(
         {
             str(stream["codec_name"])
             for stream in streams
-            if isinstance(stream, dict)
-            and isinstance(stream.get("codec_name"), str)
+            if isinstance(stream, dict) and isinstance(stream.get("codec_name"), str)
         }
     )
 
     duration = _duration(format_data)
     if duration is not None and duration > MAX_DURATION_SECONDS:
-        raise ValueError(
-            f"video duration exceeds {MAX_DURATION_SECONDS} seconds"
-        )
+        raise ValueError(f"video duration exceeds {MAX_DURATION_SECONDS} seconds")
 
     dimensions = None
     frame_rate = None
@@ -120,9 +114,7 @@ def video_metadata(tool_input: ToolInput) -> object:
         height = stream.get("height")
         if isinstance(width, int) and isinstance(height, int):
             if width * height > MAX_PIXELS:
-                raise ValueError(
-                    f"video dimensions exceed {MAX_PIXELS} pixels"
-                )
+                raise ValueError(f"video dimensions exceed {MAX_PIXELS} pixels")
             dimensions = Dimensions(width=width, height=height)
         frame_rate = _frame_rate(stream)
 
