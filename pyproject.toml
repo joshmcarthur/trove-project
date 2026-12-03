@@ -8,6 +8,7 @@ dependencies = [
     "trove-perkeep",
     "trove-tool-colours",
     "trove-tool-ocr",
+    "trove-tool-video",
 ]
 
 [dependency-groups]
@@ -17,12 +18,14 @@ dev = [
     "trove-perkeep",
     "trove-tool-ocr",
     "trove-tool-colours",
+    "trove-tool-video",
     "zensical>=0.1.3",
 ]
 
 [tool.uv.sources]
 trove-perkeep = { workspace = true }
 trove-tool-colours = { workspace = true }
+trove-tool-video = { workspace = true }
 trove-tool-ocr = { workspace = true }
 
 [tool.uv.workspace]
