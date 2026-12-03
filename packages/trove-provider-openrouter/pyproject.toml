@@ -1,0 +1,18 @@
+[project]
+name = "trove-provider-openrouter"
+version = "0.1.0"
+description = "OpenRouter and OpenAI-compatible decision provider for Trove"
+requires-python = ">=3.13"
+dependencies = [
+    "trove-perkeep",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_provider_openrouter"
