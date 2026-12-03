@@ -5,21 +5,10 @@ description = "Self-hosted collector: typed, linked, searchable items"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "trove-backup",
-    "trove-core",
-    "trove-http",
-    "trove-ingest",
-    "trove-token-auth",
-    "trove-wall",
+    "trove-perkeep",
+    "trove-tool-colours",
+    "trove-tool-ocr",
 ]
-
-[project.optional-dependencies]
-agent = ["trove-agent"]
-archive = ["trove-archive"]
-palette = ["trove-palette"]
-pdf = ["trove-pdf"]
-poster = ["trove-poster"]
-unfurl = ["trove-unfurl"]
 
 [dependency-groups]
 dev = [
@@ -32,22 +21,9 @@ dev = [
 ]
 
 [tool.uv.sources]
-trove-agent = { workspace = true }
-trove-archive = { workspace = true }
-trove-backup = { workspace = true }
-trove-core = { workspace = true }
-trove-fetch = { workspace = true }
-trove-http = { workspace = true }
-trove-ingest = { workspace = true }
-trove-palette = { workspace = true }
 trove-perkeep = { workspace = true }
-trove-pdf = { workspace = true }
-trove-poster = { workspace = true }
-trove-token-auth = { workspace = true }
 trove-tool-colours = { workspace = true }
 trove-tool-ocr = { workspace = true }
-trove-unfurl = { workspace = true }
-trove-wall = { workspace = true }
 
 [tool.uv.workspace]
 members = ["packages/*"]

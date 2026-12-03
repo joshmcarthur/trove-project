@@ -1,2 +1,0 @@
-class CaptureError(Exception):
-    pass

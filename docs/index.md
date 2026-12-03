@@ -13,7 +13,7 @@ that fills a handful of code-declared types.
 | Page | Start here |
 |------|------------|
 | [Getting started](getting-started.md) | Install, first run, ingest, backup and restore, iOS Shortcut, two-week live test |
-| [Concepts](concepts.md) | Items, blobs, claims, links, activities, plugins, jobs, rank |
+| [Concepts](concepts.md) | Permanodes, claims, tools, policies, and derived output |
 | [Signing and producer provenance](signing-and-provenance.md) | Supported signer fallback, key boundaries, producer metadata and corrections |
 | [Specification](spec.md) | The v1 spec |
 | [Roadmap](roadmap.md) | Weekend build vs later work |

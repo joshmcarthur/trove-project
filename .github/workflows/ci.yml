@@ -81,14 +81,6 @@ jobs:
       - name: Install
         run: uv sync --frozen --group dev --all-extras
 
-      - name: Test wall JavaScript
-        run: node --test packages/trove-wall/tests/test_wall.mjs
-
-      - name: Test container image
-        env:
-          TROVE_TEST_CONTAINER: "1"
-        run: uv run --all-extras pytest packages/trove-core/tests/test_container.py
-
       - name: Test Perkeep protocol contract
         env:
           TROVE_TEST_PERKEEP: "1"

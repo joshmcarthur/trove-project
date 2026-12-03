@@ -1,2 +1,0 @@
-class UnfurlError(Exception):
-    pass

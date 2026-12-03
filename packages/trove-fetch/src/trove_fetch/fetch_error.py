@@ -1,2 +1,0 @@
-class FetchError(Exception):
-    pass

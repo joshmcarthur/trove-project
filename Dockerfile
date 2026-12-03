@@ -13,7 +13,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 COPY packages/ ./packages/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --package trove-core --package trove-perkeep
+    uv sync --frozen --no-dev --package trove-perkeep
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libatomic1 \
