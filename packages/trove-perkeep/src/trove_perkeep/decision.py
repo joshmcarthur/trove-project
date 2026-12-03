@@ -193,6 +193,23 @@ class ToolInput:
 
 
 @dataclass(frozen=True)
+class ToolBlob:
+    """A binary derived artifact produced alongside a tool JSON result."""
+
+    name: str
+    mime_type: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class ToolOutput:
+    """A JSON result plus deterministic binary blobs to publish after the tool runs."""
+
+    result: object
+    blobs: tuple[ToolBlob, ...] = ()
+
+
+@dataclass(frozen=True)
 class Tool:
     """A tool a policy may choose.
 
