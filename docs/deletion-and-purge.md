@@ -4,10 +4,8 @@ Trove does not purge. In the Perkeep design, a logical delete claim hides a
 record from normal search. It does not remove bytes. Only an administrator can remove bytes, and only outside Trove. Purge is
 future work (see the [specification](spec.md) and [non-goals](non-goals.md)).
 
-Perkeep is the preferred archive for a future Trove deployment. It is not
-implemented in Trove yet. The current small-core store keeps blobs on disk and
-has no purge. The Perkeep behaviour below comes from the evaluation spike
-(#247), which tested Perkeep directly and not through Trove.
+Perkeep is the archive authority for Trove. The behaviour below comes from
+the evaluation and production-sidecar tests (#247 and #249).
 
 ## What Trove says
 
@@ -46,11 +44,9 @@ storage, every backup taken after capture can retain deleted content.
 Removing bytes from live storage does not change existing backups.
 
 Treat every plaintext archive and every encrypted copy as secret state.
-The operator owns encryption, 7-daily / 4-weekly / 12-monthly retention,
-access and secure deletion. The small-core `trove backup` command
-([getting started](getting-started.md)) copies only Trove's SQLite databases
-and blob directory. It does not back up a Perkeep volume. Use the Perkeep
-sidecar workflow for a complete Perkeep archive.
+The operator owns encryption, retention, access and secure deletion. Use the
+Perkeep sidecar full-volume workflow for a complete Perkeep archive. The
+archive includes credentials and signing state and must remain protected.
 
 ## Administrator checklist
 

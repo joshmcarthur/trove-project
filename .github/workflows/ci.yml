@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, small-core]
+    branches: [main]
   pull_request:
-    branches: [main, small-core]
+    branches: [main]
 
 jobs:
   discover-tests:
