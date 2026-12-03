@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.0](https://github.com/joshmcarthur/trove-project/compare/v0.1.0...v0.2.0) (2026-12-03)
+## [1.0.0](https://github.com/joshmcarthur/trove-project/compare/v0.1.0...v1.0.0) (2026-12-04)
 
 
 ### Features
