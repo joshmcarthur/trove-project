@@ -20,12 +20,43 @@ Use a Perkeep client, iOS app, or Shortcut to create a capture permanode and
 claim `trove-consider=true`. There is no mandatory `/ingest/` endpoint and no
 Trove bearer token.
 
-## Derived tools
+## Image variants
 
-Core builds do not include optional native tool dependencies.
+The published `latest`, semantic-version, and SHA tags contain the core runtime.
+They remain the backward-compatible image. Explicit `latest-core`,
+`VERSION-core`, and `sha-SHA-core` tags identify the same core variant.
+
+The `latest-full`, `VERSION-full`, and `sha-SHA-full` tags contain the core
+runtime, all workspace tools, and all workspace providers. The current tools
+cover colour extraction, document text, OCR, and video metadata. The current
+provider is OpenRouter.
+
+Build either variant locally with its Docker target:
 
 ```bash
-docker build --tag trove-core .
+docker build --target core --tag trove-core .
+docker build --target full --tag trove-full .
+```
+
+Packages declare non-Python runtime dependencies with
+[PEP 725](https://peps.python.org/pep-0725/) external dependency metadata. The
+full image accepts Debian DepURLs and installs the matching apt packages:
+
+```toml
+[external]
+dependencies = [
+  "dep:deb/debian/example-package",
+]
+```
+
+The full Docker build rejects malformed DepURLs and unsupported package
+ecosystems instead of guessing a package-manager mapping.
+
+## Derived tools
+
+Build a focused tool image when the full variant is not required:
+
+```bash
 docker build --build-arg TROVE_CORE_IMAGE=trove-core:local \
   --file deploy/tool-images/Dockerfile.colours \
   --tag trove-colours .

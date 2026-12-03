@@ -32,8 +32,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata for Docker
-        id: meta
+      - name: Extract core metadata for Docker
+        id: meta-core
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
@@ -44,14 +44,45 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
+            type=raw,value=latest-core,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,suffix=-core
+            type=semver,pattern={{version}},suffix=-core
+            type=semver,pattern={{major}}.{{minor}},suffix=-core
+            type=semver,pattern={{major}},suffix=-core
 
-      - name: Build and push Docker image
+      - name: Extract full metadata for Docker
+        id: meta-full
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest-full,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,suffix=-full
+            type=semver,pattern={{version}},suffix=-full
+            type=semver,pattern={{major}}.{{minor}},suffix=-full
+            type=semver,pattern={{major}},suffix=-full
+
+      - name: Build and push core Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: core
           push: true
           platforms: linux/amd64,linux/arm64
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ steps.meta-core.outputs.tags }}
+          labels: ${{ steps.meta-core.outputs.labels }}
+          cache-from: type=gha,scope=core
+          cache-to: type=gha,scope=core,mode=max
+
+      - name: Build and push full Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: full
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta-full.outputs.tags }}
+          labels: ${{ steps.meta-full.outputs.labels }}
+          cache-from: type=gha,scope=full
+          cache-to: type=gha,scope=full,mode=max

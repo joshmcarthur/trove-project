@@ -11,6 +11,12 @@ dependencies = [
     "trove-perkeep",
 ]
 
+[external]
+dependencies = [
+    "dep:deb/debian/tesseract-ocr",
+    "dep:deb/debian/tesseract-ocr-eng",
+]
+
 [dependency-groups]
 dev = ["pytest"]
 

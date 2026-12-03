@@ -68,6 +68,9 @@ jobs:
       - name: Lint
         run: uv run --all-extras ruff check .
 
+      - name: Test image dependency metadata
+        run: uv run --all-extras pytest deploy/tool-images/test_external_dependencies.py
+
   integration:
     runs-on: ubuntu-latest
     steps:
