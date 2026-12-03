@@ -18,6 +18,7 @@ that fills a handful of code-declared types.
 | [Specification](spec.md) | The v1 spec |
 | [Roadmap](roadmap.md) | Weekend build vs later work |
 | [Non-goals](non-goals.md) | What version 1 will not do |
+| [Small-core inventory](small-core-inventory.md) | Which small-core surfaces are replaced, retained, adapted, or deferred |
 | [Contributing](contributing.md) | uv, ruff, pytest, and this docs site |
 
 The previous Go implementation lives on the
