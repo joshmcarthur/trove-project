@@ -2,9 +2,16 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, entry_points, version
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from .perkeep_error import _DETAIL_LIMIT
 from .record_context import RecordContext
@@ -18,6 +25,158 @@ _TOOL_NAME = re.compile(r"[a-z][a-z0-9_]*")
 _DEPENDENCY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 MAX_TOOLS = 16
 MAX_IDENTITY_CHARS = 64
+MAX_MODEL_PARTS = 16
+MAX_MODEL_TEXT_CHARS = 64 * 1024
+MAX_MODEL_DATA_CHARS = 16 * 1024 * 1024
+MAX_MODEL_URL_CHARS = 4096
+MAX_MODEL_REF_CHARS = 128
+
+
+class TextPart(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    kind: Literal["text"] = "text"
+    text: str = Field(min_length=1, max_length=MAX_MODEL_TEXT_CHARS)
+
+
+class ImagePart(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    kind: Literal["image"] = "image"
+    mime_type: str
+    ref: str | None = Field(default=None, max_length=MAX_MODEL_REF_CHARS)
+    data: str | None = Field(default=None, max_length=MAX_MODEL_DATA_CHARS)
+
+    @field_validator("mime_type")
+    @classmethod
+    def validate_mime_type(cls, value: str) -> str:
+        if value not in {
+            "image/jpeg",
+            "image/png",
+            "image/gif",
+            "image/webp",
+            "image/heic",
+            "image/heif",
+        }:
+            raise ValueError("unsupported image MIME type")
+        return value
+
+    @model_validator(mode="after")
+    def validate_content(self) -> "ImagePart":
+        if (self.ref is None) == (self.data is None):
+            raise ValueError("image part requires exactly one of ref or data")
+        return self
+
+
+class DocumentPart(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    kind: Literal["document"] = "document"
+    mime_type: str
+    ref: str | None = Field(default=None, max_length=MAX_MODEL_REF_CHARS)
+    data: str | None = Field(default=None, max_length=MAX_MODEL_DATA_CHARS)
+    text: str | None = Field(default=None, max_length=MAX_MODEL_TEXT_CHARS)
+
+    @field_validator("mime_type")
+    @classmethod
+    def validate_mime_type(cls, value: str) -> str:
+        if value not in {"application/pdf", "text/plain", "text/markdown", "text/html"}:
+            raise ValueError("unsupported document MIME type")
+        return value
+
+    @model_validator(mode="after")
+    def validate_content(self) -> "DocumentPart":
+        supplied = sum(value is not None for value in (self.ref, self.data, self.text))
+        if supplied != 1:
+            raise ValueError("document part requires exactly one content form")
+        return self
+
+
+class URLPart(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    kind: Literal["url"] = "url"
+    uri: str = Field(min_length=1, max_length=MAX_MODEL_URL_CHARS)
+    title: str | None = Field(default=None, max_length=MAX_MODEL_TEXT_CHARS)
+
+    @field_validator("uri")
+    @classmethod
+    def validate_uri(cls, value: str) -> str:
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("URL part must use HTTP or HTTPS")
+        return value
+
+
+DecisionModelPart = Annotated[
+    TextPart | ImagePart | DocumentPart | URLPart,
+    Field(discriminator="kind"),
+]
+
+
+class ToolDescription(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    name: str
+    version: str
+    description: str
+    options: dict[str, Any]
+
+
+class DecisionModelInput(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    policy: str
+    policy_version: str
+    fingerprint: str
+    input: dict[str, str]
+    tools: list[ToolDescription] = Field(max_length=MAX_TOOLS)
+    parts: list[DecisionModelPart] = Field(
+        min_length=1,
+        max_length=MAX_MODEL_PARTS,
+    )
+
+    @field_validator("input")
+    @classmethod
+    def validate_input(cls, value: dict[str, str]) -> dict[str, str]:
+        required = {"ref", "fileRef", "contentRef"}
+        if set(value) != required:
+            raise ValueError("input must contain ref, fileRef and contentRef")
+        if any(not isinstance(item, str) or not item for item in value.values()):
+            raise ValueError("input refs must be non-empty strings")
+        return value
+
+
+class DecisionChoice(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    name: str = Field(min_length=1)
+    options: dict[str, Any]
+
+
+class DecisionModelOutput(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    tools: list[DecisionChoice]
+    reason: str = Field(min_length=1)
+
+
+class DecisionModelResult(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    provider: str = Field(min_length=1, max_length=MAX_IDENTITY_CHARS)
+    model: str = Field(min_length=1, max_length=MAX_IDENTITY_CHARS)
+    output: DecisionModelOutput
+    cost: float | None = None
+    diagnostics: list[str] = Field(default_factory=list, max_length=MAX_TOOLS)
+
+    @field_validator("cost")
+    @classmethod
+    def validate_cost(cls, value: float | None) -> float | None:
+        if value is not None and (
+            value < 0 or value != value or value in (float("inf"), float("-inf"))
+        ):
+            raise ValueError("cost must be finite and non-negative")
+        return value
 
 
 @dataclass(frozen=True)
@@ -179,6 +338,91 @@ class Policy:
             f"policy {self.identity} returned an invalid decision: "
             f"{detail[:_DETAIL_LIMIT]}"
         )
+
+
+@dataclass(frozen=True)
+class DecisionModel:
+    """A provider-neutral model decision caller, without an SDK or transport."""
+
+    provider: str
+    model: str
+    complete: Callable[[DecisionModelInput], object]
+
+    def __post_init__(self) -> None:
+        _require_text("decision model provider", self.provider)
+        _require_text("decision model model", self.model)
+        _require_short("decision model provider", self.provider)
+        _require_short("decision model model", self.model)
+        if not callable(self.complete):
+            raise ValueError("decision model complete must be callable")
+
+    def decide(
+        self,
+        policy: Policy,
+        record: RecordContext,
+        parts: tuple[DecisionModelPart, ...],
+    ) -> tuple[Decision, DecisionModelResult]:
+        request = decision_model_request(policy, record, parts)
+        raw_result = self.complete(request)
+        try:
+            result = (
+                raw_result
+                if isinstance(raw_result, DecisionModelResult)
+                else DecisionModelResult.model_validate(raw_result)
+            )
+        except ValidationError as error:
+            raise DecisionError(
+                f"decision model {self.provider}/{self.model} returned invalid result: "
+                f"{_summary(error)}"
+            ) from error
+        if result.provider != self.provider or result.model != self.model:
+            raise DecisionError(
+                "decision model result provider/model do not match the configured model"
+            )
+        raw_decision = {
+            "tools": [choice.model_dump(mode="json") for choice in result.output.tools],
+            "reason": result.output.reason,
+        }
+        response_policy = Policy(
+            policy.name,
+            policy.version,
+            policy.tools,
+            lambda _record: raw_decision,
+        )
+        return response_policy.decide(record), result
+
+
+def decision_model_request(
+    policy: Policy,
+    record: RecordContext,
+    parts: tuple[DecisionModelPart, ...],
+) -> DecisionModelInput:
+    """Build the provider-neutral, bounded request for a policy decision."""
+    if not parts:
+        raise ValueError("decision model request requires at least one part")
+    if len(parts) > MAX_MODEL_PARTS:
+        raise ValueError(f"decision model request exceeds {MAX_MODEL_PARTS} parts")
+    tool_descriptions = [
+        ToolDescription(
+            name=tool.name,
+            version=tool.version,
+            description=tool.description,
+            options=tool.options.model_json_schema(),
+        )
+        for tool in policy.tools
+    ]
+    return DecisionModelInput(
+        policy=policy.name,
+        policy_version=policy.version,
+        fingerprint=record.fingerprint(),
+        input={
+            "ref": record.ref,
+            "fileRef": record.file_ref,
+            "contentRef": record.content_ref,
+        },
+        tools=tool_descriptions,
+        parts=list(parts),
+    )
 
 
 class _Choice(BaseModel):

@@ -27,6 +27,7 @@ described below:
 | `trove-producer` | Producer class: `human`, `tool`, or `agent`. |
 | `trove-tool` | Tool or application component that created the claim. |
 | `trove-model` | Model identifier. Required for model-backed agent claims. |
+| `trove-provider` | Provider identifier. Optional; provider credentials are never recorded. |
 | `trove-policy` | Stable policy or processing identity. |
 | `trove-policy-version` | Version of the policy or processing rule. |
 
@@ -42,7 +43,8 @@ current input fingerprint and the tool's current version.
 they cannot carry per-claim attributes either. The `trove-decision` value is
 canonical JSON that holds the producer metadata: `policy` and `policyVersion`
 (`trove-policy` and `trove-policy-version`), `model` (`trove-model`, null when
-no model ran), `producer` (`agent` when a model ran, otherwise `tool`), the
+no model ran), `provider` (provider identifier, null when no provider ran),
+`producer` (`agent` when a model ran, otherwise `tool`), the
 tools with their versions (`trove-tool`), the output refs, the input refs and
 fingerprint, the outcome, diagnostics and cost. It is written after the outputs
 it lists. The model is not part of `Policy`; the caller that ran it passes it

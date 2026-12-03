@@ -175,6 +175,33 @@ do not copy core package source or signing configuration into the derived
 image. The derived process uses the same non-root UID/GID and `/var/lib/trove`
 work directory as core.
 
+## Provider-neutral decision model
+
+The model decision boundary is provider-neutral. It does not contain provider
+SDK types, HTTP endpoints, credentials, or retry policy.
+
+`DecisionModelInput` contains a policy identity and version, record fingerprint,
+bounded input refs, the declared tool catalog, and normalized parts:
+
+- `TextPart` for bounded text.
+- `ImagePart` for one image ref or inline base64 data.
+- `DocumentPart` for one PDF, text, markdown, HTML ref, inline text, or inline data.
+- `URLPart` for HTTP or HTTPS metadata.
+
+`DecisionModelOutput` contains zero or more choices from the existing tool
+catalog and a required reason. `DecisionModelResult` adds provider, model,
+optional cost, and diagnostics.
+
+`DecisionModel.decide()` builds the bounded request, calls a caller-supplied
+completion function, validates the result, and sends strict tool choices
+through the existing `Policy.decide()` boundary. Provider credentials stay in
+the completion function and are never written into a decision claim.
+
+`settle()` accepts optional `provider`, `model`, and `cost` metadata. The
+terminal `trove-decision` claim records provider, model, policy, tool, input,
+fingerprint, output, diagnostics, and cost. Inline media bytes and credentials
+are not written to claims.
+
 `redispatch_policy` is the explicit recovery runner for an offline or restarted
 Trove process. It uses the authoritative pending search normally and an
 all-considered-capture search for `force=True`. Optional title text filters

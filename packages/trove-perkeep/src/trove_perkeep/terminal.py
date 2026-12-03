@@ -50,6 +50,7 @@ def settle(
     *,
     model: str | None = None,
     cost: float | None = None,
+    provider: str | None = None,
     force: bool = False,
 ) -> str | None:
     """Publish the terminal ``trove-decision``, then ``trove-seen``.
@@ -68,8 +69,8 @@ def settle(
     write a decision. The value holds the fingerprint and policy, which explains
     each copy, and resolved state does not change.
 
-    ``model`` and ``cost`` are not part of ``Policy``. The caller that ran a
-    model passes them here, and they appear only in the decision value, never
+    ``provider``, ``model`` and ``cost`` are not part of ``Policy``. The caller
+    that ran a model passes them here, and they appear only in the decision value, never
     in the deterministic output blobs. A value cannot carry per-claim
     ``trove-*`` attributes, so the decision JSON is the producer metadata.
 
@@ -97,7 +98,16 @@ def settle(
         return None
     outcome = _outcome(decision, runs)
     if force or not _has_decision(record, identity, fingerprint):
-        value = _encode(record, decision, runs, outcome, fingerprint, model, cost)
+        value = _encode(
+            record,
+            decision,
+            runs,
+            outcome,
+            fingerprint,
+            model,
+            cost,
+            provider,
+        )
         client.add_attribute(record.ref, "trove-decision", value)
     _mark_seen(client, record, identity, force=force)
     return outcome
@@ -166,7 +176,12 @@ def _encode(
     fingerprint: str,
     model: str | None,
     cost: float | None,
+    provider: str | None = None,
 ) -> str:
+    if provider is not None and (
+        not isinstance(provider, str) or not provider or len(provider) > 64
+    ):
+        raise ValueError("provider must be a non-empty string at most 64 characters")
     if model is not None and (not isinstance(model, str) or not model):
         raise ValueError("model must be a non-empty string or None")
     if cost is not None and (
@@ -180,7 +195,8 @@ def _encode(
         "v": 1,
         "policy": decision.policy,
         "policyVersion": decision.policy_version,
-        "producer": "agent" if model else "tool",
+        "producer": "agent" if model or provider else "tool",
+        "provider": provider[:_DETAIL_LIMIT] if provider else None,
         "model": model[:_DETAIL_LIMIT] if model else None,
         "reason": decision.reason[:_DETAIL_LIMIT],
         "outcome": outcome,

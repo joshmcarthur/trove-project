@@ -350,8 +350,36 @@ def test_model_and_cost_are_recorded_in_the_decision_only():
     assert (second["producer"], second["model"], second["cost"]) == ("tool", None, None)
 
 
+def test_provider_model_and_cost_are_recorded_in_the_decision_only():
+    client = Client()
+    record, decision, runs, outcome = _flow(
+        client,
+        COUNT,
+        provider="openai",
+        model="gpt-x",
+        cost=0.25,
+    )
+
+    assert outcome == "success"
+    (value,) = _decisions(client)
+    assert (
+        value["producer"],
+        value["provider"],
+        value["model"],
+        value["cost"],
+    ) == ("agent", "openai", "gpt-x", 0.25)
+
+
 @pytest.mark.parametrize(
-    "bad", [{"model": ""}, {"cost": -1}, {"cost": float("nan")}, {"cost": True}]
+    "bad",
+    [
+        {"model": ""},
+        {"provider": ""},
+        {"provider": "x" * 65},
+        {"cost": -1},
+        {"cost": float("nan")},
+        {"cost": True},
+    ],
 )
 def test_invalid_model_or_cost_is_rejected_before_any_claim(bad):
     client = Client()
