@@ -1,9 +1,0 @@
-schemaVersion: 1
-sessionDefaults:
-  projectPath: /Users/josh/Projects/github.com/joshmcarthur/trove-worktrees/269-ios-perkeep-capture/ios/Trove.xcodeproj
-  scheme: Trove
-  configuration: Debug
-  simulatorName: iPhone 16
-  useLatestOS: true
-  simulatorId: 599AF724-924B-41E2-B6AB-D97E18A19B68
-  simulatorPlatform: iOS Simulator
