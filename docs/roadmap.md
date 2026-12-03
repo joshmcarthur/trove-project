@@ -1,30 +1,20 @@
 # Roadmap
 
-Version 1 is a weekend build that can pass a two-week live test. Everything
-else waits until the test says it is worth building.
+Perkeep-backed Trove work follows the module epics in issue #258.
 
-## Version 1
+Completed directions include:
 
-- Five fact tables with SQLite triggers, the activity API, the query layer,
-  a code-type registry, and plugin loading.
-- Scoped bearer tokens and ingest with file metadata.
-- Derive jobs with reconcile and retries. Optional plugins provide palette
-  extraction and an agent that fills hand-written types.
-- The wall, command-line status, and a one-command backup.
+- Perkeep protocol and direct capture.
+- RecordContext and observation/recovery.
+- Policy, tool, and derived claims.
+- Derived colour and OCR tool images.
+- Production-shaped acceptance and migration gate.
 
-Kill criterion for the live test: after two weeks, would you miss it if it
-vanished?
+Later work requires separate evidence and approval:
 
-## Later, only when needed
-
-1. MCP add-on, with OAuth for MCP clients.
-2. Regions and crops, with overlap-based identity.
-3. Embeddings and learning from corrections.
-4. Two-stage extraction, data types, proposals, and whole-collection backfill.
-5. Per-lane budgets, purge, and upcasting.
-6. Telegram add-on.
-7. Sign-in and device registration for the existing iOS app.
-8. A plain-file mirror; SQLite's own `vec1` when it reaches 1.0.
-
-Do not implement roadmap items on a version 1 branch. The spec has the full
-write-up; this page is only the version 1 vs later cut.
+1. MCP add-on.
+2. Regions and crops.
+3. Embeddings and corrections.
+4. PDF, webpage, and video tool expansion.
+5. Real collection migration and cutover.
+6. Purge and rollback automation.

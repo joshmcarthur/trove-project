@@ -1,127 +1,58 @@
 # Trove
 
-Trove is a self-hosted collector. It stores files and links as typed, linked
-items in SQLite, and keeps original file content in a content-addressed blob
-store.
+Trove is a self-hosted Perkeep-backed collector. Perkeep owns blobs,
+permanodes, claims, index, search, signing state, and archive operations.
+Trove observes bounded record context, selects zero or more tools, and writes
+derived claims back to Perkeep.
 
 - **Docs:** https://joshmcarthur.github.io/trove-project/
 - **Specification:** [docs/spec.md](docs/spec.md)
-- **Work queue:** GitHub issues on the `v1` milestone
+- **Migration gate:** [docs/migration-and-rollback.md](docs/migration-and-rollback.md)
 
-## Run locally
+## Run
 
-Use Python 3.13 and [uv](https://docs.astral.sh/uv/). Install the workspace,
-create tokens, and start Trove:
-
-```bash
-uv sync --group dev
-uv run trove token create reader --scope read:all
-uv run trove token create capture --scope write:capture
-uv run trove run
-```
-
-Trove creates `config.sqlite3`, `data.sqlite3`, and `blobs/` in the current
-directory. The server listens on `127.0.0.1:8123`. Capture a file or link at
-`/ingest/`, or send it to the ingest endpoint with a `write:capture` token.
-Send API tokens in an `Authorization: Bearer` header.
-
-Use `uv run trove status` to see plugin state and recent failed activities.
-Use `uv run trove claim ITEM PATH VALUE` to add a preferred claim through the
-`trove.claim` service. JSON values are parsed as JSON; other values stay text.
-
-## Optional plugins
-
-The default install includes capture, the wall, and backup support. It does not
-install optional processors. Install an optional plugin with its extra:
+Start the Perkeep/Caddy sidecar:
 
 ```bash
-uv sync --extra agent
+docker compose -f deploy/perkeep/compose.yaml up --detach --wait
 ```
 
-Available extras are `agent`, `archive`, `palette`, `pdf`, `poster`, and
-`unfurl`. Add more `--extra NAME` options to install several. Any installed
-plugin loads by default. Its config entry can disable it. The wall is included
-by default and can review captured items without these processors.
+Perkeep remains usable at `/` while Trove is absent. Open
+`http://127.0.0.1:3179/ui/` for the Perkeep UI.
 
-The agent sends OpenAI-compatible Chat Completions requests in JSON mode. It
-uses `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, and defaults to `gpt-4o-mini`.
-Its config entry can set `api_key`, `model`, and `base_url`. For OpenRouter, set
-`base_url` to `https://openrouter.ai/api/v1`. For local Ollama, set it to
-`http://localhost:11434/v1` and set `api_key` to `ollama` (Ollama ignores it).
+Start the Trove runtime through the same Compose stack. It is not a mandatory
+ingest service and has no public route or Trove auth server.
 
-## Back up and restore
+## Derived tools
 
-Stop Trove and all other writers before backup. This is required because the
-two SQLite databases are backed up separately.
+Core images contain only `trove-perkeep` and `trove-perkeep-runtime`.
+Derived images add one or more tool packages:
 
-```bash
-uv run trove backup /safe/path/trove.tar.gz
-```
+- `trove-tool-colours`: `extract_colours@1`.
+- `trove-tool-ocr`: `ocr@1`.
 
-The archive contains both database files and `blobs/`. Restore it into a new,
-empty directory with the backup package's safe extraction helper:
-
-```bash
-uv run python -c "from trove_backup.backup import restore_tarball; restore_tarball('/safe/path/trove.tar.gz', '/safe/path/restored')"
-cd /safe/path/restored
-uv run --project /path/to/trove-project trove run
-```
-
-The restore helper rejects existing destinations and unsafe archive members.
-Keep the archive outside `blobs/`.
-
-## Container
-
-The image starts `trove run --host 0.0.0.0` as an unprivileged user. Mount a
-persistent volume at `/data`:
-
-```bash
-docker build -t trove .
-docker run --rm -p 8123:8123 -v trove-data:/data trove
-```
-
-For a bind mount, make sure the mounted directory is writable by UID 1990.
-Create tokens by running the CLI against the same volume:
-
-```bash
-docker run --rm -v trove-data:/data --entrypoint trove trove token create reader --scope read:all
-```
+Both tools use the `trove.tools` entry-point contract. Add a tool issue from
+`.github/ISSUE_TEMPLATE/tool.yml` when proposing another derived tool.
 
 ## Development
 
 ```bash
-uv sync --group dev --all-extras
-uv run --all-extras playwright install chromium-headless-shell
-uv run --all-extras ruff format --check .
-uv run --all-extras ruff check .
+uv sync --group dev
+uv run ruff format --check .
+uv run ruff check packages/trove-perkeep packages/trove-tool-colours packages/trove-tool-ocr deploy
 uv run --all-extras pytest
+uv run zensical build
 ```
 
-The core container image runs the Perkeep observation and no-op tool loop as
-the non-root `trove` user. It does not include optional tool dependencies such
-as Pillow, Chromium, OCR or ffmpeg. Configure it with:
+Perkeep contract and container tests:
 
 ```bash
-docker build --tag trove-core .
-docker run --detach \
-  --env TROVE_PERKEEP_ORIGIN=https://perkeep.example.ts.net \
-  --env TROVE_PERKEEP_USERNAME=owner \
-  --env TROVE_PERKEEP_PASSWORD \
-  --volume trove-core-config:/var/lib/trove \
-  trove-core
+TROVE_TEST_PERKEEP=1 uv run --all-extras pytest \
+  packages/trove-perkeep/tests/test_perkeep_contract.py
+
+TROVE_TEST_CONTAINER=1 uv run --all-extras pytest \
+  deploy/perkeep/test_sidecar.py
 ```
-
-Use a secret-backed environment or orchestrator secret for the owner password;
-do not copy it into an image or source file. The optional archive plugin and
-Chromium are not included. Run the opt-in image test with
-`TROVE_TEST_CONTAINER=1 uv run --all-extras pytest packages/trove-core/tests/test_container.py`.
-
-`trove-perkeep` is the Perkeep protocol client. Its contract tests start the
-pinned Perkeep v0.12 image in Docker. Run them with
-`TROVE_TEST_PERKEEP=1 uv run --all-extras pytest packages/trove-perkeep/tests/test_perkeep_contract.py`.
-
-Keep the core dependency set small. Plugins use the runtime plugin entry
-points. Put one class in each file and follow the existing package layout.
 
 ## License
 

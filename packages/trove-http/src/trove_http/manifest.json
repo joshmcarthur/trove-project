@@ -1,1 +1,0 @@
-{"domain": "http", "name": "HTTP", "version": "1", "kind": "core", "dependencies": ["token_auth"]}

@@ -1,2 +1,0 @@
-class ArchiveError(Exception):
-    pass

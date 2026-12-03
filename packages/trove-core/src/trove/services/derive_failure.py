@@ -1,2 +1,0 @@
-class RecordedDeriveFailure(Exception):
-    pass
