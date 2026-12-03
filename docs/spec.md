@@ -82,6 +82,12 @@ responses, request media, and tool output are not written to runtime logs or
 terminal claims. Terminal claims contain only bounded identities, refs,
 diagnostics, and cost.
 
+An optional provider package declares a `trove.decision_providers` entry point.
+The core runtime discovers the entry point by provider name, validates provider
+configuration, builds the provider-neutral request, and passes the strict
+provider result through `Policy.decide()`. Provider SDKs and credentials remain
+outside the core image.
+
 ## Provenance
 
 Every Trove-derived claim includes stable provenance:

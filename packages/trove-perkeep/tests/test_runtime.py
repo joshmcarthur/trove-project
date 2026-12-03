@@ -1,6 +1,21 @@
 import pytest
 from pydantic import BaseModel
-from trove_perkeep.runtime import core_policy, process_records
+from trove_perkeep import (
+    Decision,
+    DecisionModel,
+    DecisionModelContent,
+    DecisionModelOutput,
+    DecisionModelResult,
+    TextPart,
+)
+from trove_perkeep.runtime import (
+    DECISION_POLICY,
+    _decision_model,
+    core_policy,
+    decision_policy,
+    discover_decision_provider,
+    process_records,
+)
 
 
 def test_core_policy_is_a_zero_tool_no_op(monkeypatch):
@@ -54,6 +69,66 @@ def test_process_records_skips_recovered_and_processes_pending(monkeypatch):
     assert (skipped, processed) == (1, 1)
 
 
+def test_process_records_uses_model_result_and_diagnostics(monkeypatch):
+    class Record:
+        ref = "record"
+
+    class Model:
+        def decide(self, policy, record, parts):
+            assert policy.identity == "trove-decisions@1"
+            assert parts == (TextPart(text="record"),)
+            return (
+                Decision(DECISION_POLICY, "1", (), "no tools"),
+                DecisionModelResult(
+                    provider="openrouter",
+                    model="gemini",
+                    output=DecisionModelOutput(tools=[], reason="no tools"),
+                    cost=0.01,
+                    diagnostics=["model diagnostic"],
+                ),
+            )
+
+    model = Model()
+    settled = []
+
+    monkeypatch.setattr("trove_perkeep.runtime.discover_tools", lambda: ())
+    monkeypatch.setattr(
+        "trove_perkeep.runtime.decision_model_content",
+        lambda client, record: DecisionModelContent(
+            (TextPart(text="record"),), ("metadata fallback",)
+        ),
+    )
+    monkeypatch.setattr(
+        "trove_perkeep.runtime.recover_seen",
+        lambda client, record, identity: False,
+    )
+    monkeypatch.setattr(
+        "trove_perkeep.runtime.run_tools",
+        lambda client, record, decision: (),
+    )
+    monkeypatch.setattr(
+        "trove_perkeep.runtime.settle",
+        lambda client, record, decision, runs, **kwargs: settled.append(kwargs),
+    )
+
+    skipped, processed = process_records(
+        object(),
+        [Record()],
+        model=model,
+        policy=decision_policy(),
+    )
+
+    assert (skipped, processed) == (0, 1)
+    assert settled == [
+        {
+            "provider": "openrouter",
+            "model": "gemini",
+            "cost": 0.01,
+            "diagnostics": ("metadata fallback", "model diagnostic"),
+        }
+    ]
+
+
 def test_runtime_environment_requires_origin_and_password(monkeypatch):
     from trove_perkeep.runtime import _environment
 
@@ -87,6 +162,99 @@ def test_runtime_accepts_password_file(monkeypatch):
 
     assert args.password is None
     assert args.password_file == "/run/secret/perkeep-password"
+
+
+def test_runtime_accepts_optional_provider_configuration(monkeypatch):
+    from trove_perkeep.runtime import _environment
+
+    monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
+    monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
+    monkeypatch.setenv("TROVE_DECISION_PROVIDER", "openrouter")
+    monkeypatch.setenv("TROVE_DECISION_MODEL", "google/gemini-decision-1")
+    monkeypatch.setenv("TROVE_DECISION_API_KEY", "secret")
+    monkeypatch.setenv(
+        "TROVE_DECISION_OPTIONS",
+        '{"mode":"decisions","threshold":0.5}',
+    )
+
+    args = _environment([])
+
+    assert args.decision_provider == "openrouter"
+    assert args.decision_options["threshold"] == 0.5
+
+
+def test_runtime_rejects_partial_provider_configuration(monkeypatch):
+    from trove_perkeep.runtime import _environment
+
+    monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
+    monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
+    monkeypatch.setenv("TROVE_DECISION_PROVIDER", "openrouter")
+
+    with pytest.raises(SystemExit):
+        _environment([])
+
+
+def test_runtime_rejects_invalid_provider_options(monkeypatch):
+    from trove_perkeep.runtime import _environment
+
+    monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
+    monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
+    monkeypatch.setenv("TROVE_DECISION_OPTIONS", "[]")
+
+    with pytest.raises(SystemExit):
+        _environment([])
+
+
+class _EntryPoint:
+    def __init__(self, name, provider):
+        self.name = name
+        self.provider = provider
+
+    def load(self):
+        return self.provider
+
+
+def test_discover_decision_provider(monkeypatch):
+    class Provider:
+        pass
+
+    monkeypatch.setattr(
+        "trove_perkeep.runtime.entry_points",
+        lambda group: [_EntryPoint("openrouter", Provider)],
+    )
+
+    assert discover_decision_provider("openrouter") is Provider
+
+
+def test_decision_model_builds_from_entry_point(monkeypatch):
+    class Completer:
+        model = "provider-model"
+        provider = "openrouter"
+
+        def __init__(self, **kwargs):
+            pass
+
+        def __call__(self, request):
+            return None
+
+    class Args:
+        decision_provider = "openrouter"
+        decision_model = "provider-model"
+        decision_api_key = "secret"
+        decision_api_key_file = None
+        decision_provider_name = "openrouter"
+        decision_options = {"threshold": 0.7}
+        decision_timeout = 30.0
+
+    monkeypatch.setattr(
+        "trove_perkeep.runtime.entry_points",
+        lambda group: [_EntryPoint("openrouter", Completer)],
+    )
+
+    model = _decision_model(Args())
+
+    assert isinstance(model, DecisionModel)
+    assert (model.provider, model.model) == ("openrouter", "provider-model")
 
 
 @pytest.mark.parametrize(

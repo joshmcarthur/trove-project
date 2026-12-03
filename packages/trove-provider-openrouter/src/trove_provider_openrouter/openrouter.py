@@ -35,8 +35,8 @@ class OpenRouterCompleter:
 
     model: str
     api_key: str = field(repr=False)
-    mode: Mode
-    api_base: str
+    mode: Mode = "decisions"
+    api_base: str = "https://openrouter.ai/api/alpha"
     provider: str = "openrouter"
     timeout: float = 30.0
     threshold: float = 0.5
