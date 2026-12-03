@@ -19,6 +19,7 @@ that fills a handful of code-declared types.
 | [Roadmap](roadmap.md) | Weekend build vs later work |
 | [Non-goals](non-goals.md) | What version 1 will not do |
 | [Small-core inventory](small-core-inventory.md) | Which small-core surfaces are replaced, retained, adapted, or deferred |
+| [Migration and rollback](migration-and-rollback.md) | Clean-start, rollback, backup, verification, and migration approval gate |
 | [Contributing](contributing.md) | uv, ruff, pytest, and this docs site |
 
 The previous Go implementation lives on the
