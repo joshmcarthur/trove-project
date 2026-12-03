@@ -1,6 +1,10 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13"
+
+[options]
+exclude-newer = "2026-12-02T22:25:21.75221Z"
+exclude-newer-span = "PT24H"
 
 [manifest]
 members = [
@@ -723,6 +727,25 @@ source = { editable = "packages/trove-tool-crop" }
 dependencies = [
     { name = "pillow" },
     { name = "pillow-heif" },
+    { name = "trove-perkeep" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pillow", specifier = "==13.0.0" },
+    { name = "pillow-heif", specifier = "==1.9.0" },
+    { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
+
+[[package]]
 name = "trove-tool-document"
 version = "0.1.0"
 source = { editable = "packages/trove-tool-document" }
@@ -738,8 +761,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "pillow", specifier = "==13.0.0" },
-    { name = "pillow-heif", specifier = "==1.9.0" },
     { name = "pypdfium2", specifier = ">=5" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
 ]
