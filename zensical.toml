@@ -18,5 +18,6 @@ nav = [
   { "Deletion and purge" = "deletion-and-purge.md" },
   { "Small-core inventory" = "small-core-inventory.md" },
   { "Migration and rollback" = "migration-and-rollback.md" },
+  { "Perkeep production acceptance" = "perkeep-production-acceptance.md" },
   { "Contributing" = "contributing.md" },
 ]
