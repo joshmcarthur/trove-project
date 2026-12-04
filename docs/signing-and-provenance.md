@@ -37,7 +37,9 @@ blob (tool, tool version, input refs, input fingerprint, options). The blob
 records no policy, policy version or model. The attribute is multi-valued, and
 the output blob is not signed on its own, so the claim's signer is the only
 attestation. The current output is the one whose blob matches the record's
-current input fingerprint and the tool's current version.
+current input fingerprint and the tool's current version. When a tool reads
+results from earlier tools in the same decision, its envelope records those
+tools' output refs under `outputs`.
 
 `trove-decision` and `trove-seen` are also multi-valued attribute claims, so
 they cannot carry per-claim attributes either. The `trove-decision` value is
