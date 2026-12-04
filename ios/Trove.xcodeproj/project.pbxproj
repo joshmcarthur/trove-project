@@ -22,6 +22,7 @@
 		A9D78810301C49A9F60D141F /* PerkeepSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE5F2783DFC47D3C0AF0C54D /* PerkeepSettings.swift */; };
 		B6F5D49B9AC58CE0BB8FC0E4 /* CaptureToTroveIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 290E383911C615E7F4AF7E87 /* CaptureToTroveIntent.swift */; };
 		E31C851DED7600BCC02DD741 /* URLCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71069BC7E495A92E3C9A0C6 /* URLCapture.swift */; };
+		ECF9E9872BC0ABA38FD30244 /* PerkeepView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A28C48E945A1403D0CE092FF /* PerkeepView.swift */; };
 		F65F23DE19D358F5A5A2E1A2 /* TroveApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38C3BA592C3314328698738F /* TroveApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -65,6 +66,7 @@
 		441E0032E7BA5EBD0A392852 /* TroveTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TroveTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6DC2C040FA1E1C6268DB65E1 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		9E7F6D572879409FF05AD4C6 /* Share.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Share.entitlements; sourceTree = "<group>"; };
+		A28C48E945A1403D0CE092FF /* PerkeepView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerkeepView.swift; sourceTree = "<group>"; };
 		B0AE29012B20C49E541FFC9E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		C6DB87A57F377B55224051D6 /* ShareRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareRootView.swift; sourceTree = "<group>"; };
 		C73FC78820C79A4FAC33F035 /* PerkeepClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerkeepClientTests.swift; sourceTree = "<group>"; };
@@ -81,6 +83,7 @@
 			children = (
 				290E383911C615E7F4AF7E87 /* CaptureToTroveIntent.swift */,
 				3C7827DCFFA079BDA902FFD5 /* Info.plist */,
+				A28C48E945A1403D0CE092FF /* PerkeepView.swift */,
 				B0AE29012B20C49E541FFC9E /* SettingsView.swift */,
 				1A2571B93A994E9108BF085C /* Trove.entitlements */,
 				38C3BA592C3314328698738F /* TroveApp.swift */,
@@ -246,6 +249,7 @@
 				B6F5D49B9AC58CE0BB8FC0E4 /* CaptureToTroveIntent.swift in Sources */,
 				810AB0A98D3C11FC2EB263EE /* PerkeepClient.swift in Sources */,
 				48F1604FF0A4DC05F811ECB1 /* PerkeepSettings.swift in Sources */,
+				ECF9E9872BC0ABA38FD30244 /* PerkeepView.swift in Sources */,
 				61A5E207616AC023A0C13223 /* SettingsView.swift in Sources */,
 				F65F23DE19D358F5A5A2E1A2 /* TroveApp.swift in Sources */,
 				394127B13B77DAB7976095CC /* URLCapture.swift in Sources */,

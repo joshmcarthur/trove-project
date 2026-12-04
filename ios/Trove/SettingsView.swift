@@ -1,16 +1,18 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @Binding private var config: PerkeepConfig
     @State private var origin: String
     @State private var username: String
     @State private var password: String
     @State private var saved = false
     @State private var errorMessage: String?
 
-    init(config: PerkeepConfig = PerkeepSettings.config) {
-        _origin = State(initialValue: config.origin)
-        _username = State(initialValue: config.username)
-        _password = State(initialValue: config.password)
+    init(config: Binding<PerkeepConfig>) {
+        _config = config
+        _origin = State(initialValue: config.wrappedValue.origin)
+        _username = State(initialValue: config.wrappedValue.username)
+        _password = State(initialValue: config.wrappedValue.password)
     }
 
     var body: some View {
@@ -34,11 +36,13 @@ struct SettingsView: View {
                 }
                 Button("Save") {
                     do {
-                        try PerkeepSettings.save(PerkeepConfig(
+                        let updatedConfig = PerkeepConfig(
                             origin: origin,
                             username: username,
                             password: password
-                        ))
+                        )
+                        try PerkeepSettings.save(updatedConfig)
+                        config = updatedConfig
                         let client = PerkeepClient(config: PerkeepSettings.config)
                         Task {
                             do {
