@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/joshmcarthur/trove-project/compare/v1.1.0...v1.2.0) (2026-12-04)
+
+
+### Features
+
+* [#329](https://github.com/joshmcarthur/trove-project/issues/329): Add OCR text and annotated outputs ([#367](https://github.com/joshmcarthur/trove-project/issues/367)) ([4604241](https://github.com/joshmcarthur/trove-project/commit/4604241b6d05449ef1214e744920be5f0dc76507))
+* add Perkeep webview tab ([#370](https://github.com/joshmcarthur/trove-project/issues/370)) ([33d5d8a](https://github.com/joshmcarthur/trove-project/commit/33d5d8a13534815d7bf7c8ebdea6bdb6d4499de0))
+
 ## [1.1.0](https://github.com/joshmcarthur/trove-project/compare/v1.0.0...v1.1.0) (2026-12-04)
 
 
