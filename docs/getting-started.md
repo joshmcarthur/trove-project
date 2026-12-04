@@ -4,6 +4,27 @@ Trove runs behind one private Perkeep/Caddy stack.
 
 ## Start
 
+Clone the repository. Copy the example environment file and set the OpenRouter
+model and API key.
+
+```bash
+git clone https://github.com/joshmcarthur/trove-project.git
+cd trove-project
+cp .env.example .env
+```
+
+The example environment uses the full image and OpenRouter:
+
+```dotenv
+TROVE_IMAGE=ghcr.io/joshmcarthur/trove-project:latest-full
+TROVE_DECISION_PROVIDER=openrouter
+TROVE_DECISION_MODEL=google/gemini-2.5-flash
+TROVE_DECISION_API_KEY=
+```
+
+Set `TROVE_DECISION_API_KEY` in `.env`. The file is ignored by Git. Keep the key
+out of source control. Then start the stack:
+
 ```bash
 docker compose -f deploy/perkeep/compose.yaml up --detach --wait
 ```
@@ -13,6 +34,11 @@ independent observer and tool runtime. Perkeep remains usable while Trove is
 absent.
 
 Open `http://127.0.0.1:3179/ui/` for the Perkeep UI.
+
+For Dockhand, use `deploy/perkeep/compose.yaml` as the Compose file and set the
+variables from `.env.example` in the deployment environment. Store
+`TROVE_DECISION_API_KEY` as a secret. The Trove service needs both the private
+and public networks for Perkeep access and provider egress.
 
 ## Capture
 

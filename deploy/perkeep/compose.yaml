@@ -40,9 +40,7 @@ services:
     restart: unless-stopped
 
   trove:
-    build:
-      context: ../..
-      dockerfile: Dockerfile
+    image: ${TROVE_IMAGE:-ghcr.io/joshmcarthur/trove-project:latest-full}
     environment:
       TROVE_PERKEEP_ORIGIN: http://proxy:8080
       TROVE_PERKEEP_USERNAME: owner
@@ -57,7 +55,7 @@ services:
       TROVE_DECISION_TIMEOUT: ${TROVE_DECISION_TIMEOUT:-30}
     volumes:
       - perkeep-data:/var/lib/perkeep:ro
-    networks: [private]
+    networks: [private, public]
     depends_on:
       proxy:
         condition: service_healthy
