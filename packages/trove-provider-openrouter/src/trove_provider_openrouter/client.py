@@ -1,14 +1,11 @@
 import json
 import math
 from dataclasses import dataclass, field
-from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from trove_perkeep import (
-    DecisionModelInput,
-    DecisionModelResult,
     DocumentPart,
     FilePart,
     ImagePart,
@@ -21,31 +18,27 @@ MAX_PROVIDER_REQUEST_BYTES = 32 * 1024 * 1024
 MAX_PROVIDER_RESPONSE_BYTES = 1024 * 1024
 MAX_DETAIL_CHARS = 200
 
-Mode = Literal["decisions", "responses"]
 
-
-class DecisionProviderError(RuntimeError):
-    """A provider request or response that cannot produce a safe decision."""
+class OpenRouterError(RuntimeError):
+    """A provider request or response that cannot be used safely."""
 
 
 @dataclass(frozen=True)
-class OpenRouterCompleter:
-    """Call OpenRouter Decisions or an OpenAI-compatible Responses endpoint."""
+class OpenRouterClient:
+    """POST bounded JSON to an OpenRouter or OpenAI-compatible API.
 
-    model: str
+    The API key is sent only to ``api_base`` and never follows a redirect.
+    Request and response bodies are size-capped, and error text never
+    includes the key or the provider's response body.
+    """
+
     api_key: str = field(repr=False)
-    mode: Mode = "decisions"
-    api_base: str = "https://openrouter.ai/api/alpha"
-    provider: str = "openrouter"
+    api_base: str
     timeout: float = 30.0
-    threshold: float = 0.5
 
     def __post_init__(self) -> None:
-        for label, value in (("model", self.model), ("api key", self.api_key)):
-            if not isinstance(value, str) or not value:
-                raise ValueError(f"{label} must be a non-empty string")
-        if self.mode not in {"decisions", "responses"}:
-            raise ValueError("mode must be 'decisions' or 'responses'")
+        if not isinstance(self.api_key, str) or not self.api_key:
+            raise ValueError("api key must be a non-empty string")
         parts = urlsplit(self.api_base)
         if (
             parts.scheme not in {"http", "https"}
@@ -63,37 +56,11 @@ class OpenRouterCompleter:
             or self.timeout < 1
         ):
             raise ValueError("timeout must be a finite number of at least 1")
-        if (
-            isinstance(self.threshold, bool)
-            or not isinstance(self.threshold, int | float)
-            or not math.isfinite(self.threshold)
-            or not 0 <= self.threshold <= 1
-        ):
-            raise ValueError("threshold must be a finite number between 0 and 1")
-        if (
-            not isinstance(self.provider, str)
-            or not self.provider
-            or len(self.provider) > 64
-        ):
-            raise ValueError(
-                "provider must be a non-empty string at most 64 characters"
-            )
 
-    @property
-    def endpoint(self) -> str:
-        suffix = "decisions" if self.mode == "decisions" else "responses"
-        return f"{self.api_base.rstrip('/')}/{suffix}"
+    def endpoint(self, path: str) -> str:
+        return f"{self.api_base.rstrip('/')}/{path.lstrip('/')}"
 
-    def __call__(self, request: DecisionModelInput) -> DecisionModelResult:
-        if self.mode == "decisions":
-            from .decisions import complete_decisions
-
-            return complete_decisions(self, request)
-        from .responses import complete_responses
-
-        return complete_responses(self, request)
-
-    def _post(self, value: object) -> dict:
+    def post(self, path: str, value: object) -> dict:
         data = json.dumps(
             value,
             sort_keys=True,
@@ -102,11 +69,11 @@ class OpenRouterCompleter:
             allow_nan=False,
         ).encode()
         if len(data) > MAX_PROVIDER_REQUEST_BYTES:
-            raise DecisionProviderError(
+            raise OpenRouterError(
                 f"provider request exceeds {MAX_PROVIDER_REQUEST_BYTES} bytes"
             )
         request = Request(
-            self.endpoint,
+            self.endpoint(path),
             data=data,
             headers={"Content-Type": "application/json"},
         )
@@ -124,32 +91,32 @@ class OpenRouterCompleter:
                     declared > MAX_PROVIDER_RESPONSE_BYTES
                     or len(body) > MAX_PROVIDER_RESPONSE_BYTES
                 ):
-                    raise DecisionProviderError(
+                    raise OpenRouterError(
                         f"provider response exceeds {MAX_PROVIDER_RESPONSE_BYTES} bytes"
                     )
         except HTTPError as error:
             error.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
-            raise DecisionProviderError(
+            raise OpenRouterError(
                 f"provider request failed with HTTP {error.code}"
             ) from error
         except URLError as error:
-            raise DecisionProviderError(
+            raise OpenRouterError(
                 f"provider request failed: {str(error.reason)[:MAX_DETAIL_CHARS]}"
             ) from error
         except OSError as error:
-            raise DecisionProviderError(
+            raise OpenRouterError(
                 f"provider request failed: {str(error)[:MAX_DETAIL_CHARS]}"
             ) from error
         try:
             decoded = json.loads(body)
         except ValueError as error:
-            raise DecisionProviderError("provider response is not JSON") from error
+            raise OpenRouterError("provider response is not JSON") from error
         if not isinstance(decoded, dict):
-            raise DecisionProviderError("provider response is not a JSON object")
+            raise OpenRouterError("provider response is not a JSON object")
         return decoded
 
 
-def _decisions_state(parts) -> list[object]:
+def decisions_state(parts) -> list[object]:
     state: list[object] = []
     for part in parts:
         if isinstance(part, TextPart):
@@ -161,21 +128,21 @@ def _decisions_state(parts) -> list[object]:
             state.append(
                 {
                     "type": "image_url",
-                    "image_url": {"url": _media_location(part)},
+                    "image_url": {"url": media_location(part)},
                 }
             )
         elif isinstance(part, VideoPart):
             state.append(
                 {
                     "type": "video_url",
-                    "video_url": {"url": _media_location(part)},
+                    "video_url": {"url": media_location(part)},
                 }
             )
         elif isinstance(part, (DocumentPart, FilePart)):
             if isinstance(part, DocumentPart) and part.text is not None:
                 state.append(part.text)
             else:
-                value = {"file_data": _media_location(part)}
+                value = {"file_data": media_location(part)}
                 if part.file_name is not None:
                     value["filename"] = part.file_name
                 state.append({"type": "file", "file": value})
@@ -184,7 +151,7 @@ def _decisions_state(parts) -> list[object]:
     return state
 
 
-def _responses_content(parts) -> list[dict]:
+def responses_content(parts) -> list[dict]:
     content: list[dict] = []
     for part in parts:
         if isinstance(part, TextPart):
@@ -193,14 +160,14 @@ def _responses_content(parts) -> list[dict]:
             title = f"{part.title}: " if part.title else ""
             content.append({"type": "input_text", "text": f"URL: {title}{part.uri}"})
         elif isinstance(part, ImagePart):
-            content.append({"type": "input_image", "image_url": _media_location(part)})
+            content.append({"type": "input_image", "image_url": media_location(part)})
         elif isinstance(part, VideoPart):
-            content.append({"type": "input_video", "video_url": _media_location(part)})
+            content.append({"type": "input_video", "video_url": media_location(part)})
         elif isinstance(part, (DocumentPart, FilePart)):
             if isinstance(part, DocumentPart) and part.text is not None:
                 content.append({"type": "input_text", "text": part.text})
             else:
-                location = _media_location(part)
+                location = media_location(part)
                 key = "file_data" if location.startswith("data:") else "file_url"
                 value = {key: location}
                 if part.file_name is not None:
@@ -211,13 +178,11 @@ def _responses_content(parts) -> list[dict]:
     return content
 
 
-def _media_location(part) -> str:
+def media_location(part) -> str:
     if part.data is not None:
         return f"data:{part.mime_type};base64,{part.data}"
     if part.ref is None:
-        raise DecisionProviderError(
-            f"{part.kind} part ref must be a public HTTP(S) URL"
-        )
+        raise OpenRouterError(f"{part.kind} part ref must be a public HTTP(S) URL")
     parts = urlsplit(part.ref)
     if (
         parts.scheme not in {"http", "https"}
@@ -225,13 +190,11 @@ def _media_location(part) -> str:
         or parts.username is not None
         or parts.password is not None
     ):
-        raise DecisionProviderError(
-            f"{part.kind} part ref must be a public HTTP(S) URL"
-        )
+        raise OpenRouterError(f"{part.kind} part ref must be a public HTTP(S) URL")
     return part.ref
 
 
-def _usage_cost(response: dict) -> float | None:
+def usage_cost(response: dict) -> float | None:
     usage = response.get("usage")
     if not isinstance(usage, dict) or "cost" not in usage:
         return None
@@ -242,14 +205,14 @@ def _usage_cost(response: dict) -> float | None:
         or not math.isfinite(cost)
         or cost < 0
     ):
-        raise DecisionProviderError("provider returned invalid usage cost")
+        raise OpenRouterError("provider returned invalid usage cost")
     return float(cost)
 
 
-def _response_output_text(response: dict) -> str:
+def response_output_text(response: dict) -> str:
     output = response.get("output")
     if not isinstance(output, list):
-        raise DecisionProviderError("response provider returned no output")
+        raise OpenRouterError("response provider returned no output")
     texts = []
     for item in output:
         if not isinstance(item, dict) or item.get("type") != "message":
@@ -265,13 +228,13 @@ def _response_output_text(response: dict) -> str:
             ):
                 texts.append(part["text"])
     if len(texts) != 1:
-        raise DecisionProviderError(
+        raise OpenRouterError(
             "response provider did not return exactly one text output"
         )
     return texts[0]
 
 
-def _response_diagnostics(response: dict) -> list[str]:
+def response_diagnostics(response: dict) -> list[str]:
     diagnostics = []
     model = response.get("model")
     if isinstance(model, str) and model:
@@ -280,20 +243,3 @@ def _response_diagnostics(response: dict) -> list[str]:
     if isinstance(provider, str) and provider:
         diagnostics.append(f"provider={provider[:MAX_DETAIL_CHARS]}")
     return diagnostics
-
-
-def _result(
-    provider: str,
-    model: str,
-    output,
-    *,
-    cost: float | None,
-    diagnostics: list[str],
-):
-    return DecisionModelResult(
-        provider=provider,
-        model=model,
-        output=output,
-        cost=cost,
-        diagnostics=diagnostics,
-    )

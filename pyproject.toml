@@ -16,13 +16,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-openrouter = ["trove-provider-openrouter"]
+openrouter = ["trove-decision-openrouter"]
 
 [dependency-groups]
 dev = [
     "ruff",
     "pytest",
     "trove-perkeep",
+    "trove-decision-openrouter",
     "trove-provider-openrouter",
     "trove-tool-ocr",
     "trove-tool-colours",
@@ -36,6 +37,7 @@ dev = [
 
 [tool.uv.sources]
 trove-perkeep = { workspace = true }
+trove-decision-openrouter = { workspace = true }
 trove-provider-openrouter = { workspace = true }
 trove-tool-colours = { workspace = true }
 trove-tool-crop = { workspace = true }

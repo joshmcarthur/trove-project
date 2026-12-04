@@ -1,12 +1,11 @@
 import math
 
 from trove_perkeep import DecisionModelOutput
+from trove_provider_openrouter import decisions_state, usage_cost
 
 from .openrouter import (
     DecisionProviderError,
-    _decisions_state,
     _result,
-    _usage_cost,
 )
 
 
@@ -38,7 +37,7 @@ def complete_decisions(completer, request):
     response = completer._post(
         {
             "model": completer.model,
-            "state": _decisions_state(request.parts),
+            "state": decisions_state(request.parts),
             "questions": questions,
         }
     )
@@ -79,6 +78,6 @@ def complete_decisions(completer, request):
         completer.provider,
         completer.model,
         output,
-        cost=_usage_cost(response),
+        cost=usage_cost(response),
         diagnostics=diagnostics,
     )

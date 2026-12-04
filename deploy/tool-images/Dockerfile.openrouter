@@ -3,7 +3,7 @@ FROM ${TROVE_CORE_IMAGE}
 
 USER root
 WORKDIR /app
-RUN uv sync --frozen --no-dev --package trove-provider-openrouter
+RUN uv sync --frozen --no-dev --package trove-decision-openrouter
 
 USER trove
 WORKDIR /var/lib/trove
