@@ -3,12 +3,13 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-02T23:14:27.433036Z"
+exclude-newer = "2026-12-03T00:55:34.039715Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
 members = [
     "trove",
+    "trove-decision-openrouter",
     "trove-perkeep",
     "trove-provider-openrouter",
     "trove-tool-colours",
@@ -739,13 +740,14 @@ dependencies = [
 
 [package.optional-dependencies]
 openrouter = [
-    { name = "trove-provider-openrouter" },
+    { name = "trove-decision-openrouter" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "trove-decision-openrouter" },
     { name = "trove-perkeep" },
     { name = "trove-provider-openrouter" },
     { name = "trove-tool-colours" },
@@ -760,8 +762,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "trove-decision-openrouter", marker = "extra == 'openrouter'", editable = "packages/trove-decision-openrouter" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
-    { name = "trove-provider-openrouter", marker = "extra == 'openrouter'", editable = "packages/trove-provider-openrouter" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
     { name = "trove-tool-document", editable = "packages/trove-tool-document" },
@@ -776,6 +778,7 @@ provides-extras = ["openrouter"]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "trove-decision-openrouter", editable = "packages/trove-decision-openrouter" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
     { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
@@ -787,6 +790,29 @@ dev = [
     { name = "trove-tool-webpage", editable = "packages/trove-tool-webpage" },
     { name = "zensical", specifier = ">=0.1.3" },
 ]
+
+[[package]]
+name = "trove-decision-openrouter"
+version = "0.1.0"
+source = { editable = "packages/trove-decision-openrouter" }
+dependencies = [
+    { name = "trove-perkeep" },
+    { name = "trove-provider-openrouter" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+    { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
 
 [[package]]
 name = "trove-perkeep"

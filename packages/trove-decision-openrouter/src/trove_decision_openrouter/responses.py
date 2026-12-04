@@ -1,14 +1,16 @@
 import json
 
 from trove_perkeep import DecisionModelOutput
+from trove_provider_openrouter import (
+    response_diagnostics,
+    response_output_text,
+    responses_content,
+    usage_cost,
+)
 
 from .openrouter import (
     DecisionProviderError,
-    _response_diagnostics,
-    _response_output_text,
-    _responses_content,
     _result,
-    _usage_cost,
 )
 
 
@@ -33,7 +35,7 @@ def complete_responses(completer, request):
                     "role": "user",
                     "content": [
                         {"type": "input_text", "text": prompt},
-                        *_responses_content(request.parts),
+                        *responses_content(request.parts),
                     ],
                 }
             ],
@@ -47,7 +49,7 @@ def complete_responses(completer, request):
             },
         }
     )
-    text = _response_output_text(response)
+    text = response_output_text(response)
     try:
         raw_output = json.loads(text)
         output = DecisionModelOutput.model_validate(raw_output)
@@ -59,6 +61,6 @@ def complete_responses(completer, request):
         completer.provider,
         completer.model,
         output,
-        cost=_usage_cost(response),
-        diagnostics=_response_diagnostics(response),
+        cost=usage_cost(response),
+        diagnostics=response_diagnostics(response),
     )

@@ -1,13 +1,21 @@
-from .decisions import complete_decisions
-from .openrouter import (
-    DecisionProviderError,
-    OpenRouterCompleter,
+from .client import (
+    OpenRouterClient,
+    OpenRouterError,
+    decisions_state,
+    media_location,
+    response_diagnostics,
+    response_output_text,
+    responses_content,
+    usage_cost,
 )
-from .responses import complete_responses
 
 __all__ = [
-    "DecisionProviderError",
-    "OpenRouterCompleter",
-    "complete_decisions",
-    "complete_responses",
+    "OpenRouterClient",
+    "OpenRouterError",
+    "decisions_state",
+    "media_location",
+    "response_diagnostics",
+    "response_output_text",
+    "responses_content",
+    "usage_cost",
 ]

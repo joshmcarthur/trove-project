@@ -1,8 +1,8 @@
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
 import pytest
+from trove_decision_openrouter import (
+    DecisionProviderError,
+    OpenRouterCompleter,
+)
 from trove_perkeep import (
     DecisionModelInput,
     DecisionModelOutput,
@@ -14,78 +14,26 @@ from trove_perkeep import (
     URLPart,
     VideoPart,
 )
-from trove_provider_openrouter import (
-    DecisionProviderError,
-    OpenRouterCompleter,
-)
+from trove_provider_openrouter import OpenRouterClient, OpenRouterError
 
 
-class StubServer:
-    def __init__(self, response=None, *, status=200, location=None):
-        requests = []
-        self.requests = requests
-        self.server = None
-        self.thread = None
-        self._response = response
-        self._status = status
-        self._location = location
+class FakeProvider:
+    """Replace the HTTP transport with recorded calls and a canned response."""
 
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                requests.append(
-                    {
-                        "path": self.path,
-                        "headers": dict(self.headers),
-                        "body": b"",
-                    }
-                )
-                body = json.dumps(response or {}).encode()
-                self.send_response(status if location is None else 200)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(body)
+    def __init__(self, monkeypatch, response):
+        self.calls = []
+        fake = self
 
-            def do_POST(self):
-                length = int(self.headers["Content-Length"])
-                requests.append(
-                    {
-                        "path": self.path,
-                        "headers": dict(self.headers),
-                        "body": self.rfile.read(length),
-                    }
-                )
-                if location is not None:
-                    self.send_response(status)
-                    self.send_header("Location", location)
-                    self.end_headers()
-                    return
-                body = json.dumps(response or {}).encode()
-                self.send_response(status)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(body)
+        def post(client, path, value):
+            fake.calls.append((client.endpoint(path), value))
+            if isinstance(response, Exception):
+                raise response
+            return response
 
-            def log_message(self, *args):
-                pass
+        monkeypatch.setattr(OpenRouterClient, "post", post)
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
-    @property
-    def url(self):
-        host, port = self.server.server_address
-        return f"http://{host}:{port}/api"
-
-    def __enter__(self):
-        self.thread.start()
-        return self
-
-    def __exit__(self, *args):
-        self.server.shutdown()
-        self.thread.join()
-        self.server.server_close()
+BASE = "https://openrouter.invalid/api"
 
 
 def _input(parts=None):
@@ -144,7 +92,7 @@ def _completer(base, *, mode="decisions", threshold=0.5):
     )
 
 
-def test_decisions_maps_media_and_selects_tools():
+def test_decisions_maps_media_and_selects_tools(monkeypatch):
     response = {
         "model": "google/gemini-decision-1-20261111",
         "provider": "Google AI Studio",
@@ -155,13 +103,12 @@ def test_decisions_maps_media_and_selects_tools():
         "usage": {"input_tokens": 100, "output_tokens": 0, "cost": 0.01},
     }
 
-    with StubServer(response) as server:
-        result = _completer(server.url)(_input())
+    provider = FakeProvider(monkeypatch, response)
 
-    sent = server.requests[0]
-    assert sent["path"] == "/api/decisions"
-    assert sent["headers"]["Authorization"] == "Bearer secret-key"
-    payload = json.loads(sent["body"])
+    result = _completer(BASE)(_input())
+
+    endpoint, payload = provider.calls[0]
+    assert endpoint == f"{BASE}/decisions"
     assert payload["model"] == "google/gemini-decision-1"
     assert set(payload["questions"]) == {"ocr", "extract_colours"}
     assert result.output.tools[0].name == "ocr"
@@ -193,18 +140,19 @@ def test_decisions_maps_media_and_selects_tools():
         ),
     ],
 )
-def test_decisions_rejects_incomplete_answers(answers, detail):
+def test_decisions_rejects_incomplete_answers(monkeypatch, answers, detail):
     response = {
         "model": "google/gemini-decision-1",
         "answers": answers,
         "usage": {"input_tokens": 10, "output_tokens": 0},
     }
-    with StubServer(response) as server:
-        with pytest.raises(DecisionProviderError, match=detail):
-            _completer(server.url)(_input())
+    FakeProvider(monkeypatch, response)
+
+    with pytest.raises(DecisionProviderError, match=detail):
+        _completer(BASE)(_input())
 
 
-def test_responses_maps_media_and_validates_structured_output():
+def test_responses_maps_media_and_validates_structured_output(monkeypatch):
     output = DecisionModelOutput(
         tools=[{"name": "ocr", "options": {}}],
         reason="The PDF contains text.",
@@ -226,10 +174,12 @@ def test_responses_maps_media_and_validates_structured_output():
         "usage": {"input_tokens": 100, "output_tokens": 10, "cost": 0.02},
     }
 
-    with StubServer(response) as server:
-        result = _completer(server.url, mode="responses")(_input())
+    provider = FakeProvider(monkeypatch, response)
 
-    payload = json.loads(server.requests[0]["body"])
+    result = _completer(BASE, mode="responses")(_input())
+
+    endpoint, payload = provider.calls[0]
+    assert endpoint == f"{BASE}/responses"
     assert payload["text"]["format"]["strict"] is True
     assert payload["input"][0]["content"][1]["type"] == "input_text"
     assert result.output == output
@@ -261,33 +211,18 @@ def test_responses_maps_media_and_validates_structured_output():
         ),
     ],
 )
-def test_responses_rejects_invalid_output(response, detail):
-    with StubServer(response) as server:
-        with pytest.raises(DecisionProviderError, match=detail):
-            _completer(server.url, mode="responses")(_input())
+def test_responses_rejects_invalid_output(monkeypatch, response, detail):
+    FakeProvider(monkeypatch, response)
+
+    with pytest.raises(DecisionProviderError, match=detail):
+        _completer(BASE, mode="responses")(_input())
 
 
-def test_credentials_and_response_body_are_not_in_errors():
-    secret = "server echoed secret-key and private record bytes"
-    with StubServer(secret, status=400) as server:
-        with pytest.raises(DecisionProviderError) as raised:
-            _completer(server.url)(_input())
+def test_transport_errors_are_decision_provider_errors(monkeypatch):
+    FakeProvider(monkeypatch, OpenRouterError("provider request failed with HTTP 400"))
 
-    assert "secret-key" not in str(raised.value)
-    assert "private record bytes" not in str(raised.value)
-    assert "HTTP 400" in str(raised.value)
-
-
-def test_authorization_does_not_follow_redirects():
-    with (
-        StubServer({}) as target,
-        StubServer(status=302, location=f"{target.url}/redirected") as redirect,
-    ):
-        with pytest.raises(DecisionProviderError):
-            _completer(redirect.url)(_input())
-
-    assert target.requests
-    assert "Authorization" not in target.requests[0]["headers"]
+    with pytest.raises(DecisionProviderError, match="HTTP 400"):
+        _completer(BASE)(_input())
 
 
 @pytest.mark.parametrize(
