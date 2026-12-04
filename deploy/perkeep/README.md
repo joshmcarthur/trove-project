@@ -9,11 +9,10 @@ Caddy passes the request through unchanged: Host, Authorization, redirects and
 WebSocket upgrades. Perkeep checks every request with its owner password.
 Caddy adds no credentials.
 
-Perkeep is only on an internal Compose network. It has no published port and
-no outbound network access. Caddy publishes `127.0.0.1:3179` only. Trove uses
-the internal network for Perkeep access and a separate network for internet
-egress; it does not join Caddy's public network or publish a port. Set
-`TROVE_PERKEEP_PORT` to use another loopback port. There is no public route.
+Perkeep and Trove share an internal Compose network and a separate network for
+internet egress. Neither publishes a port or joins Caddy's public network.
+Caddy publishes `127.0.0.1:3179` only. Set `TROVE_PERKEEP_PORT` to use another
+loopback port. There is no public route.
 
 ## Trust model
 

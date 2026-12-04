@@ -11,7 +11,7 @@ services:
       - perkeep-data:/var/lib/perkeep
       - ./server-config.json:/etc/perkeep/server-config.json:ro
       - ./start.sh:/etc/perkeep/start.sh:ro
-    networks: [private]
+    networks: [private, egress]
     healthcheck:
       test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/3179"]
       interval: 10s

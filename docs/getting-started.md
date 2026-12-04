@@ -37,8 +37,8 @@ Open `http://127.0.0.1:3179/ui/` for the Perkeep UI.
 
 For Dockhand, use `deploy/perkeep/compose.yaml` as the Compose file and set the
 variables from `.env.example` in the deployment environment. Store
-`TROVE_DECISION_API_KEY` as a secret. The Trove service uses the private
-network for Perkeep access and a separate egress network for internet access.
+`TROVE_DECISION_API_KEY` as a secret. Perkeep and Trove share a private network
+and a separate egress network for internet access.
 
 ## Capture
 

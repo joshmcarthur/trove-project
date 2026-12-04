@@ -160,7 +160,7 @@ def test_default_config_publishes_loopback_only():
         "proxy": ["127.0.0.1"],
         "trove": [],
     }
-    assert set(services["perkeep"]["networks"]) == {"private"}
+    assert set(services["perkeep"]["networks"]) == {"private", "egress"}
     assert set(services["proxy"]["networks"]) == {"private", "public"}
     assert set(services["trove"]["networks"]) == {"private", "egress"}
     assert services["trove"]["volumes"][0]["source"] == "perkeep-data"
