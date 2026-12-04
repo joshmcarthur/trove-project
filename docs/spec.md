@@ -116,6 +116,9 @@ provenance and resolved output are stable.
 
 `trove-tool-colours` provides `extract_colours@1`.
 `trove-tool-ocr` provides `ocr@1`.
+OCR output keeps the existing JSON text and region annotations in `result`.
+It also publishes `ocrText` as `text/plain`, `annotatedImage` as `image/png`
+for a single image, or `annotatedPage<N>` as `image/png` for each PDF page.
 
 The core image contains only Trove and Perkeep runtime packages. Optional native
 tool dependencies remain in derived images.
