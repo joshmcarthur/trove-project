@@ -1,9 +1,10 @@
 import base64
 import json
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, entry_points, version
+from types import MappingProxyType
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -250,16 +251,21 @@ class DecisionModelContent:
 
 @dataclass(frozen=True)
 class ToolInput:
-    """What a tool run sees: one bounded record, its options and its content.
+    """What a tool run sees: one bounded record, options, content and prior outputs.
 
     ``content`` is the record's whole file content, read within a size limit,
     or ``None`` for a tool that declares ``requires_content=False``. A tool
-    never receives the Perkeep client.
+    never receives the Perkeep client. ``outputs`` contains results from
+    earlier successful tools in the same decision and is read-only.
     """
 
     record: RecordContext
     options: BaseModel
     content: bytes | None
+    outputs: Mapping[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "outputs", MappingProxyType(dict(self.outputs)))
 
 
 @dataclass(frozen=True)

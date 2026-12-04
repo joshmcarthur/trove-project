@@ -38,7 +38,7 @@ records no policy, policy version or model. The attribute is multi-valued, and
 the output blob is not signed on its own, so the claim's signer is the only
 attestation. A retry reuses a claimed output before running the tool when its
 blob matches the tool, current version, input fingerprint, options and declared
-dependency versions.
+dependency versions, as well as the earlier output refs recorded under `outputs`.
 
 `trove-decision` and `trove-seen` are also multi-valued attribute claims, so
 they cannot carry per-claim attributes either. The `trove-decision` value is

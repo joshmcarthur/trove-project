@@ -1,5 +1,7 @@
 import json
 import threading
+from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError
 from typing import Literal
@@ -66,11 +68,12 @@ def run_tools(
 
     A no-op decision makes no client call. For each tool the output blob is
     uploaded first, then ``trove-output-<tool>`` is added to the record. A
-    claimed envelope matching the tool, version, input, options and dependency
-    versions is reused before the tool runs. A tool failure or timeout is
+    claimed envelope matching the tool, version, fingerprint, options,
+    dependency versions and prior outputs is reused before the tool runs.
+    A tool failure or timeout is
     returned and does not stop the other tools. Perkeep errors propagate, and
     a caller that sees one retries; tools that already wrote are then reused.
-    Record content is read at most once per call, within ``MAX_CONTENT_BYTES``, and
+    Record content is read once per call, within ``MAX_CONTENT_BYTES``, and
     must hash to the record's ``wholeRef`` so a cut-off download is never
     published. ``record`` must be freshly loaded, and callers must not run one
     record concurrently, or an equal claim can be added twice.
@@ -80,33 +83,36 @@ def run_tools(
     fingerprint = record.fingerprint()
     content: bytes | None = None
     content_failure = None
-    content_loaded = False
+    if any(choice.tool.requires_content for choice in decision.tools):
+        if record.file_ref is None or record.content_ref is None:
+            content_failure = _ToolFailure(
+                "failed", "record has no file content for this tool"
+            )
+        else:
+            try:
+                content = client.fetch_file(record.file_ref, MAX_CONTENT_BYTES)
+                verify_content(content, record.content_ref)
+            except ResponseTooLarge as error:
+                content_failure = _ToolFailure("failed", str(error))
     runs = []
+    outputs: dict[str, object] = {}
+    output_refs: dict[str, str] = {}
     for choice in decision.tools:
         tool, options = choice.tool, choice.options
         try:
-            published, dependencies = _identity(tool, options)
-            ref = _claimed_output(
-                client, record, tool, fingerprint, published, dependencies
-            )
-            if ref is not None:
-                runs.append(ToolRun(tool, options, "reused", fingerprint, ref))
-                continue
-            if tool.requires_content and not content_loaded:
-                content_loaded = True
-                if record.file_ref is None or record.content_ref is None:
-                    content_failure = _ToolFailure(
-                        "failed", "record has no file content for this tool"
-                    )
-                else:
-                    try:
-                        content = client.fetch_file(record.file_ref, MAX_CONTENT_BYTES)
-                        verify_content(content, record.content_ref)
-                    except ResponseTooLarge as error:
-                        content_failure = _ToolFailure("failed", str(error))
             if tool.requires_content and content_failure is not None:
                 raise content_failure
-            envelope = _envelope(
+            published, dependencies = _identity(tool, options)
+            match = _claimed_output(
+                client, record, tool, fingerprint, published, dependencies, output_refs
+            )
+            if match is not None:
+                ref, result = match
+                runs.append(ToolRun(tool, options, "reused", fingerprint, ref))
+                outputs[tool.name] = result
+                output_refs[tool.name] = ref
+                continue
+            envelope, result = _envelope(
                 client,
                 tool,
                 options,
@@ -115,6 +121,8 @@ def run_tools(
                 content,
                 published,
                 dependencies,
+                outputs,
+                output_refs,
             )
             ref = client.upload_blob(envelope)
             attribute = f"trove-output-{tool.name}"
@@ -123,6 +131,8 @@ def run_tools(
                 client.add_attribute(record.ref, attribute, ref)
             status: Status = "reused" if reused else "written"
             runs.append(ToolRun(tool, options, status, fingerprint, ref))
+            outputs[tool.name] = result
+            output_refs[tool.name] = ref
         except _ToolFailure as failure:
             runs.append(
                 ToolRun(tool, options, failure.status, fingerprint, error=str(failure))
@@ -152,7 +162,8 @@ def _claimed_output(
     fingerprint: str,
     published: dict,
     dependencies: dict,
-) -> str | None:
+    output_refs: Mapping[str, str],
+) -> tuple[str, object] | None:
     for ref in record.attributes.get(f"trove-output-{tool.name}", ()):
         if not is_blob_ref(ref):
             continue
@@ -164,18 +175,13 @@ def _claimed_output(
                 and envelope.get("tool") == tool.name
                 and envelope.get("toolVersion") == tool.version
                 and envelope.get("inputFingerprint") == fingerprint
-                and envelope.get("input")
-                == {
-                    "ref": record.ref,
-                    "fileRef": record.file_ref,
-                    "contentRef": record.content_ref,
-                }
                 and "result" in envelope
                 and json.dumps(envelope.get("options"), sort_keys=True, allow_nan=False)
                 == json.dumps(published, sort_keys=True, allow_nan=False)
                 and envelope.get("dependencies", {}) == dependencies
+                and envelope.get("outputs", {}) == output_refs
             ):
-                return ref
+                return ref, envelope["result"]
         except (ResponseTooLarge, ValueError, UnicodeDecodeError, RecursionError):
             continue
     return None
@@ -190,9 +196,11 @@ def _envelope(
     content: bytes | None,
     published: dict,
     dependencies: dict,
-) -> bytes:
+    outputs: Mapping[str, object],
+    output_refs: Mapping[str, str],
+) -> tuple[bytes, object]:
     """Run the tool and return its canonical output bytes."""
-    result = _execute(tool, ToolInput(record, options, content))
+    result = _execute(tool, ToolInput(record, options, content, deepcopy(outputs)))
     blob_refs: dict[str, object] = {}
     if isinstance(result, ToolOutput):
         output_result = result.result
@@ -223,6 +231,7 @@ def _envelope(
             },
             "inputFingerprint": fingerprint,
             "options": published,
+            "outputs": dict(output_refs),
             "result": result,
         }
         if dependencies:
@@ -242,7 +251,7 @@ def _envelope(
         raise _ToolFailure(
             "failed", f"tool {tool.name} output exceeds {MAX_OUTPUT_BYTES} bytes"
         )
-    return data
+    return data, json.loads(data)["result"]
 
 
 def _execute(tool: Tool, tool_input: ToolInput) -> object:
