@@ -36,8 +36,9 @@ permanode, so it cannot carry these attributes. Its provenance is the output
 blob (tool, tool version, input refs, input fingerprint, options). The blob
 records no policy, policy version or model. The attribute is multi-valued, and
 the output blob is not signed on its own, so the claim's signer is the only
-attestation. The current output is the one whose blob matches the record's
-current input fingerprint and the tool's current version.
+attestation. A retry reuses a claimed output before running the tool when its
+blob matches the tool, current version, input fingerprint, options and declared
+dependency versions.
 
 `trove-decision` and `trove-seen` are also multi-valued attribute claims, so
 they cannot carry per-claim attributes either. The `trove-decision` value is

@@ -214,6 +214,9 @@ class _Client:
     def fetch_file(self, ref, max_bytes):
         return self.content
 
+    def fetch_blob(self, ref, max_bytes):
+        return self.blobs[ref]
+
     def upload_blob(self, data):
         ref = "sha224-" + hashlib.sha224(data).hexdigest()
         self.blobs[ref] = data

@@ -32,6 +32,7 @@ class Client:
         self.attrs = {"camliContent": [FILE_REF], **(attrs or {})}
         self.calls = []
         self.fail_on = fail_on
+        self.blobs = {}
 
     def describe(self, ref):
         if ref == REF:
@@ -44,7 +45,12 @@ class Client:
 
     def upload_blob(self, data):
         self.calls.append(("upload_blob",))
-        return "sha224-" + hashlib.sha224(data).hexdigest()
+        ref = "sha224-" + hashlib.sha224(data).hexdigest()
+        self.blobs[ref] = data
+        return ref
+
+    def fetch_blob(self, ref, max_bytes):
+        return self.blobs[ref]
 
     def add_attribute(self, permanode, attribute, value):
         if attribute == self.fail_on:
