@@ -181,7 +181,65 @@ def test_output_blob_is_uploaded_before_the_claim_refers_to_it():
         "input": {"ref": REF, "fileRef": FILE_REF, "contentRef": WHOLE_REF},
         "inputFingerprint": record.fingerprint(),
         "options": {"shout": False},
+        "outputs": {},
         "result": {"bytes": 11, "shout": False},
+    }
+
+
+def test_later_tools_receive_read_only_prior_results_and_output_refs():
+    observed = []
+
+    def first(tool_input):
+        observed.append(dict(tool_input.outputs))
+        with pytest.raises(TypeError):
+            tool_input.outputs["another"] = {}
+        return {"value": "earlier"}
+
+    def later(tool_input):
+        observed.append(dict(tool_input.outputs))
+        with pytest.raises(TypeError):
+            tool_input.outputs["another"] = {}
+        return {"value": tool_input.outputs["first"]["value"]}
+
+    client = Client()
+
+    _, _, (first_run, later_run) = _run(
+        client,
+        _tool("first", first),
+        _tool("later", later),
+    )
+
+    assert observed == [{}, {"first": {"value": "earlier"}}]
+    assert json.loads(client.blobs[first_run.output_ref])["outputs"] == {}
+    assert json.loads(client.blobs[later_run.output_ref])["outputs"] == {
+        "first": first_run.output_ref
+    }
+    assert json.loads(client.blobs[later_run.output_ref])["result"] == {
+        "value": "earlier"
+    }
+
+
+def test_failed_tools_are_excluded_from_later_outputs():
+    def fail(tool_input):
+        raise RuntimeError("unavailable")
+
+    def later(tool_input):
+        assert "failed" not in tool_input.outputs
+        assert tool_input.outputs["first"] == {"value": "available"}
+        return {}
+
+    client = Client()
+
+    _, _, (first_run, failed_run, later_run) = _run(
+        client,
+        _tool("first", lambda tool_input: {"value": "available"}),
+        _tool("failed", fail),
+        _tool("later", later),
+    )
+
+    assert failed_run.status == "failed"
+    assert json.loads(client.blobs[later_run.output_ref])["outputs"] == {
+        "first": first_run.output_ref
     }
 
 

@@ -1,5 +1,7 @@
 import json
 import threading
+from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError
 from typing import Literal
@@ -93,12 +95,23 @@ def run_tools(
             except ResponseTooLarge as error:
                 content_failure = _ToolFailure("failed", str(error))
     runs = []
+    outputs: dict[str, object] = {}
+    output_refs: dict[str, str] = {}
     for choice in decision.tools:
         tool, options = choice.tool, choice.options
         try:
             if tool.requires_content and content_failure is not None:
                 raise content_failure
-            envelope = _envelope(client, tool, options, record, fingerprint, content)
+            envelope, result = _envelope(
+                client,
+                tool,
+                options,
+                record,
+                fingerprint,
+                content,
+                outputs,
+                output_refs,
+            )
             ref = client.upload_blob(envelope)
             attribute = f"trove-output-{tool.name}"
             reused = ref in record.attributes.get(attribute, ())
@@ -106,6 +119,8 @@ def run_tools(
                 client.add_attribute(record.ref, attribute, ref)
             status: Status = "reused" if reused else "written"
             runs.append(ToolRun(tool, options, status, fingerprint, ref))
+            outputs[tool.name] = result
+            output_refs[tool.name] = ref
         except _ToolFailure as failure:
             runs.append(
                 ToolRun(tool, options, failure.status, fingerprint, error=str(failure))
@@ -120,7 +135,9 @@ def _envelope(
     record: RecordContext,
     fingerprint: str,
     content: bytes | None,
-) -> bytes:
+    outputs: Mapping[str, object],
+    output_refs: Mapping[str, str],
+) -> tuple[bytes, object]:
     """Run the tool and return its canonical output bytes."""
     # Serialise options first, so a tool that mutates them cannot change the
     # output identity.
@@ -135,7 +152,7 @@ def _envelope(
             "failed",
             f"tool {tool.name} dependency {error.name} is not installed",
         ) from error
-    result = _execute(tool, ToolInput(record, options, content))
+    result = _execute(tool, ToolInput(record, options, content, deepcopy(outputs)))
     blob_refs: dict[str, object] = {}
     if isinstance(result, ToolOutput):
         output_result = result.result
@@ -166,6 +183,7 @@ def _envelope(
             },
             "inputFingerprint": fingerprint,
             "options": published,
+            "outputs": dict(output_refs),
             "result": result,
         }
         if dependencies:
@@ -185,7 +203,7 @@ def _envelope(
         raise _ToolFailure(
             "failed", f"tool {tool.name} output exceeds {MAX_OUTPUT_BYTES} bytes"
         )
-    return data
+    return data, json.loads(data)["result"]
 
 
 def _execute(tool: Tool, tool_input: ToolInput) -> object:
