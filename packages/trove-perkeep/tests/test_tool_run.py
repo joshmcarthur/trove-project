@@ -325,7 +325,8 @@ def test_retry_reuses_the_claimed_output_ref():
 
     assert (again.status, again.output_ref) == ("reused", written.output_ref)
     assert retry.calls == [
-        ("fetch_blob", written.output_ref, tool_run.MAX_OUTPUT_BYTES)
+        ("fetch_file", FILE_REF, tool_run.MAX_CONTENT_BYTES),
+        ("fetch_blob", written.output_ref, tool_run.MAX_OUTPUT_BYTES),
     ]
 
 
@@ -361,6 +362,63 @@ def test_retry_after_perkeep_error_reuses_nondeterministic_output():
         call[0] == "add_attribute" and call[2] == "trove-output-count"
         for call in client.calls
     )
+
+
+def test_reused_output_is_available_to_later_tools():
+    client = Client()
+    first = _tool("first", lambda _: {"value": "original"})
+    (written,) = _run(client, first)[2]
+    client.attrs["trove-output-first"] = [written.output_ref]
+    first = _tool("first", lambda _: pytest.fail("first tool ran"))
+    later = _tool("later", lambda data: {"value": data.outputs["first"]["value"]})
+
+    _, _, (reused, downstream) = _run(client, first, later)
+
+    assert (reused.status, reused.output_ref) == ("reused", written.output_ref)
+    envelope = json.loads(client.blobs[downstream.output_ref])
+    assert envelope["result"] == {"value": "original"}
+    assert envelope["outputs"] == {"first": written.output_ref}
+
+
+def test_changed_prior_output_invalidates_downstream_reuse():
+    client = Client()
+    first = _tool("first", lambda _: {"value": "original"})
+    later_calls = []
+    later = _tool(
+        "later",
+        lambda data: later_calls.append(data.outputs["first"]) or {},
+    )
+    _, _, (old_first, old_later) = _run(client, first, later)
+    client.attrs["trove-output-first"] = [old_first.output_ref]
+    client.attrs["trove-output-later"] = [old_later.output_ref]
+    first = Tool("first", "2", "Count bytes.", Options, lambda _: {"value": "new"})
+
+    _, _, (new_first, new_later) = _run(client, first, later)
+
+    assert new_first.status == new_later.status == "written"
+    assert later_calls == [{"value": "original"}, {"value": "new"}]
+    assert json.loads(client.blobs[new_later.output_ref])["outputs"] == {
+        "first": new_first.output_ref
+    }
+
+
+def test_reused_chain_reuses_downstream_output():
+    client = Client()
+    first = _tool("first", lambda _: {"value": "original"})
+    later = _tool("later", lambda data: data.outputs["first"])
+    _, _, (first_run, later_run) = _run(client, first, later)
+    client.attrs["trove-output-first"] = [first_run.output_ref]
+    client.attrs["trove-output-later"] = [later_run.output_ref]
+
+    def forbidden(_):
+        pytest.fail("tool ran")
+
+    _, _, runs = _run(client, _tool("first", forbidden), _tool("later", forbidden))
+
+    assert [(run.status, run.output_ref) for run in runs] == [
+        ("reused", first_run.output_ref),
+        ("reused", later_run.output_ref),
+    ]
 
 
 @pytest.mark.parametrize("change", ["options", "version", "fingerprint", "dependency"])
@@ -417,7 +475,7 @@ def test_claim_lookup_skips_invalid_envelopes_and_finds_later_match():
     (again,) = _run(client, _tool(run=lambda _: pytest.fail("tool ran")))[2]
 
     assert (again.status, again.output_ref) == ("reused", first.output_ref)
-    assert [call[1] for call in client.calls] == [
+    assert [call[1] for call in client.calls if call[0] == "fetch_blob"] == [
         malformed,
         oversized,
         wrong_tool,
@@ -432,7 +490,7 @@ def test_claim_lookup_propagates_perkeep_errors():
     with pytest.raises(PerkeepError, match="unavailable"):
         _run(client, _tool(run=lambda _: pytest.fail("tool ran")))
 
-    assert [call[0] for call in client.calls] == ["fetch_blob"]
+    assert [call[0] for call in client.calls] == ["fetch_file", "fetch_blob"]
 
 
 def test_changed_input_writes_a_new_output_ref_and_claim():
