@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.0](https://github.com/joshmcarthur/trove-project/compare/v0.1.0...v1.0.0) (2026-12-04)
+
+
+### Features
+
+* [#324](https://github.com/joshmcarthur/trove-project/issues/324): Add OpenRouter and Responses provider package ([#357](https://github.com/joshmcarthur/trove-project/issues/357)) ([304415c](https://github.com/joshmcarthur/trove-project/commit/304415c04f1127486753cc1f87a928b83133ac8b))
+* [#324](https://github.com/joshmcarthur/trove-project/issues/324): Add provider runtime and Docker variants ([#358](https://github.com/joshmcarthur/trove-project/issues/358)) ([13dde83](https://github.com/joshmcarthur/trove-project/commit/13dde8379d4d7fed517c86c9ccca09e2d1a812d9))
+* Add document text derived tool ([#341](https://github.com/joshmcarthur/trove-project/issues/341)) ([5b76efa](https://github.com/joshmcarthur/trove-project/commit/5b76efa949fefa39860f9af16cfaf76c0313b952))
+* Add Playwright page snapshot tool ([#351](https://github.com/joshmcarthur/trove-project/issues/351)) ([e00ae56](https://github.com/joshmcarthur/trove-project/commit/e00ae56822bc87ffeacfc9d1998e585f084d5671))
+* Add video metadata derived tool ([#340](https://github.com/joshmcarthur/trove-project/issues/340)) ([918633c](https://github.com/joshmcarthur/trove-project/commit/918633cbe9d7ead528aabe42d4f978797a960c30))
+
+
+### Bug Fixes
+
+* simplify the Perkeep capture API ([#307](https://github.com/joshmcarthur/trove-project/issues/307)) ([87cc915](https://github.com/joshmcarthur/trove-project/commit/87cc915a0bd8821ddfe20606e1efad8324a0c9c1))
+
 ## 0.1.0 (2026-12-02)
 
 
