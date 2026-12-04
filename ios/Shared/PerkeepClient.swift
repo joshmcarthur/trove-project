@@ -17,10 +17,6 @@ struct PerkeepConfig: Equatable {
               url.query == nil,
               url.fragment == nil
         else { return nil }
-        if scheme == "http" {
-            let host = url.host?.lowercased() ?? ""
-            guard ["localhost", "127.0.0.1", "::1"].contains(host) else { return nil }
-        }
         let port = url.port.map { ":\($0)" } ?? ""
         return URL(string: "\(scheme)://\(url.host!)\(port)")
     }

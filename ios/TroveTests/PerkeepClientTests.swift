@@ -7,6 +7,11 @@ final class PerkeepClientTests: XCTestCase {
             username: "owner",
             password: "secret"
         ).isReady)
+        XCTAssertTrue(PerkeepConfig(
+            origin: "http://perkeep.example.ts.net",
+            username: "owner",
+            password: "secret"
+        ).isReady)
         XCTAssertFalse(PerkeepConfig(
             origin: "https://owner:secret@perkeep.example.ts.net",
             username: "owner",
