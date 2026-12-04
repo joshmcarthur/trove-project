@@ -161,10 +161,11 @@ def test_default_config_publishes_loopback_only():
         "trove": [],
     }
     assert set(services["perkeep"]["networks"]) == {"private"}
-    assert set(services["trove"]["networks"]) == {"private"}
+    assert set(services["trove"]["networks"]) == {"private", "public"}
     assert services["trove"]["volumes"][0]["source"] == "perkeep-data"
     assert services["trove"]["volumes"][0]["read_only"] is True
     assert config["networks"]["private"]["internal"] is True
+    assert config["networks"]["public"].get("internal", False) is False
 
 
 def _sign(sidecar, discovery, claim):
