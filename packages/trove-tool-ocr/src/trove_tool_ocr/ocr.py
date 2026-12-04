@@ -7,9 +7,9 @@ from typing import Annotated
 import pillow_heif
 import pypdfium2
 import pytesseract
-from PIL import Image
+from PIL import Image, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field
-from trove_perkeep import Tool, ToolInput
+from trove_perkeep import Tool, ToolBlob, ToolInput, ToolOutput
 
 pillow_heif.register_heif_opener()
 
@@ -25,6 +25,7 @@ PDF_MIME_TYPES = {"application/pdf"}
 MAX_PIXELS = 64_000_000
 MAX_PDF_PAGES = 50
 MAX_TEXT_CHARS = 256 * 1024
+MAX_IMAGE_BLOB_BYTES = 8 * 1024 * 1024
 
 
 class Options(BaseModel):
@@ -59,18 +60,21 @@ class OCRResult(BaseModel):
     languagePacks: dict[str, str]
 
 
-def ocr(tool_input: ToolInput) -> object:
+def ocr(tool_input: ToolInput) -> ToolOutput:
     options = tool_input.options
     mime_type = tool_input.record.mime_type
     if mime_type in IMAGE_MIME_TYPES:
         images = [_open_image(tool_input.content)]
+        is_pdf = False
     elif mime_type in PDF_MIME_TYPES:
         images = _pdf_images(tool_input.content)
+        is_pdf = True
     else:
         raise ValueError(f"unsupported OCR MIME type {mime_type!r}")
 
     regions: list[dict[str, object]] = []
     text_chunks: list[str] = []
+    annotated_blobs: list[ToolBlob] = []
     for page_number, image in enumerate(images, start=1):
         width, height = image.size
         if width * height > MAX_PIXELS:
@@ -106,18 +110,51 @@ def ocr(tool_input: ToolInput) -> object:
                 }
             )
             text_chunks.append(text)
+        annotated = _annotated_image(
+            image,
+            [region for region in regions if region["page"] == page_number],
+        )
+        blob_name = f"annotatedPage{page_number}" if is_pdf else "annotatedImage"
+        annotated_blobs.append(ToolBlob(blob_name, "image/png", _encode_png(annotated)))
 
     text = "\n".join(text_chunks)
     if len(text) > MAX_TEXT_CHARS:
         raise ValueError(f"OCR text exceeds {MAX_TEXT_CHARS} characters")
     engine_version = str(pytesseract.get_tesseract_version())
-    return OCRResult(
+    result = OCRResult(
         text=text,
         regions=[Region.model_validate(region) for region in regions],
         engine="tesseract",
         engineVersion=engine_version,
         languagePacks=_language_packs(),
     ).model_dump(mode="json")
+
+    blobs = [ToolBlob("ocrText", "text/plain", text.encode("utf-8")), *annotated_blobs]
+    return ToolOutput(result=result, blobs=tuple(blobs))
+
+
+def _annotated_image(
+    image: Image.Image, regions: list[dict[str, object]]
+) -> Image.Image:
+    annotated = image.copy().convert("RGB")
+    draw = ImageDraw.Draw(annotated)
+    for region in regions:
+        left = max(0, int(region["left"]))
+        top = max(0, int(region["top"]))
+        right = min(annotated.width, left + max(0, int(region["width"])))
+        bottom = min(annotated.height, top + max(0, int(region["height"])))
+        if right > left and bottom > top:
+            draw.rectangle((left, top, right, bottom), outline="red", width=2)
+    return annotated
+
+
+def _encode_png(image: Image.Image) -> bytes:
+    output = BytesIO()
+    image.save(output, format="PNG", optimize=False)
+    data = output.getvalue()
+    if len(data) > MAX_IMAGE_BLOB_BYTES:
+        raise ValueError(f"annotated image exceeds {MAX_IMAGE_BLOB_BYTES} bytes")
+    return data
 
 
 def _open_image(content: bytes) -> Image.Image:

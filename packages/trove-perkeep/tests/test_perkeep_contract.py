@@ -1084,7 +1084,15 @@ def test_ocr_runs_over_real_image_and_pdf_fixtures(
     output = json.loads(client.fetch_blob(first.output_ref))
     assert (output["tool"], output["toolVersion"]) == ("ocr", "1")
     assert output["result"]["text"] == "bounded"
-    assert OCRResult.model_validate(output["result"]).engine == "tesseract"
+    ocr_result = {
+        key: value for key, value in output["result"].items() if key != "blobs"
+    }
+    assert OCRResult.model_validate(ocr_result).engine == "tesseract"
+    assert "ocrText" in output["result"]["blobs"]
+    assert (
+        "annotatedImage" in output["result"]["blobs"]
+        or "annotatedPage1" in output["result"]["blobs"]
+    )
     assert output["dependencies"] == {
         "Pillow": version("Pillow"),
         "pillow-heif": version("pillow-heif"),
