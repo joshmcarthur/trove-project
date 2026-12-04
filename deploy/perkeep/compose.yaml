@@ -55,7 +55,7 @@ services:
       TROVE_DECISION_TIMEOUT: ${TROVE_DECISION_TIMEOUT:-30}
     volumes:
       - perkeep-data:/var/lib/perkeep:ro
-    networks: [private, public]
+    networks: [private, egress]
     depends_on:
       proxy:
         condition: service_healthy
@@ -72,6 +72,7 @@ networks:
   private:
     internal: true
   public: {}
+  egress: {}
 
 volumes:
   perkeep-data:

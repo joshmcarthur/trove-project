@@ -1,7 +1,7 @@
 # Perkeep sidecar
 
 This Compose stack runs Perkeep behind Caddy on one origin. Perkeep owns `/`.
-Trove is not part of the stack, and Perkeep does not need it.
+Trove also runs in the stack, but Perkeep does not depend on it.
 
 `compose.yaml` pins Perkeep v0.12 and Caddy 2.10.2 by image digest.
 
@@ -10,9 +10,9 @@ WebSocket upgrades. Perkeep checks every request with its owner password.
 Caddy adds no credentials.
 
 Perkeep is only on an internal Compose network. It has no published port and
-no outbound network access. Caddy publishes `127.0.0.1:3179` only. Trove also
-uses only the internal network by default, so no provider can receive record
-content without an explicit Compose override. Set
+no outbound network access. Caddy publishes `127.0.0.1:3179` only. Trove uses
+the internal network for Perkeep access and a separate network for internet
+egress; it does not join Caddy's public network or publish a port. Set
 `TROVE_PERKEEP_PORT` to use another loopback port. There is no public route.
 
 ## Trust model
@@ -59,15 +59,15 @@ docker compose -f deploy/perkeep/compose.yaml up --detach --wait
 
 On the first start, Perkeep creates the owner password and the signing key in
 the `trove-perkeep_perkeep-data` volume. Caddy starts after the Perkeep health
-check passes. A later Trove service must use the same order:
+check passes. Trove starts after the proxy is healthy:
 
 ```yaml
 depends_on:
-  perkeep:
+  proxy:
     condition: service_healthy
 ```
 
-That Trove service joins the `private` network and publishes no port. Perkeep
+Trove joins the `private` and `egress` networks and publishes no port. Perkeep
 never depends on Trove, so capture, search and the UI keep working while Trove
 is stopped.
 
@@ -107,8 +107,8 @@ TROVE_DECISION_OPTIONS='{"mode":"decisions","threshold":0.5}'
 
 Keep API keys outside source control and mounted read-only. Use the provider
 package's documented options for its API base, mode, timeout, and routing.
-The provider is opt-in, and provider-private record content is sent only after
-the provider-derived runtime receives an explicit key and egress network.
+The provider is opt-in, and provider-private record content can be sent when
+the runtime is configured with a provider and credentials.
 
 ## Health and logs
 
