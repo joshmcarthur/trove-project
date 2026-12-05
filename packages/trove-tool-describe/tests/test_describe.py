@@ -92,7 +92,6 @@ def test_api_key_is_required(monkeypatch, tmp_path):
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
     monkeypatch.delenv("TROVE_DESCRIBE_API_KEY", raising=False)
     monkeypatch.delenv("TROVE_DESCRIBE_API_KEY_FILE", raising=False)
-    monkeypatch.setenv("TROVE_DECISION_API_KEY", "decision-secret")
 
     with pytest.raises(
         ValueError,
@@ -260,6 +259,25 @@ def test_ffmpeg_failure_is_explicit(monkeypatch, tmp_path):
                 "video/mp4",
             )
         )
+
+
+def test_api_key_takes_precedence_over_key_file(monkeypatch, tmp_path):
+    key_file = tmp_path / "key"
+    key_file.write_text("file-secret\n")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "direct-secret")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY_FILE", str(key_file))
+    monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
+
+    seen = []
+
+    def post(self, path, value):
+        seen.append(self.api_key)
+        return _response()
+
+    monkeypatch.setattr(OpenRouterClient, "post", post)
+    describe(_input(tmp_path, _png()))
+
+    assert seen == ["direct-secret"]
 
 
 def test_api_key_from_file(monkeypatch, tmp_path):

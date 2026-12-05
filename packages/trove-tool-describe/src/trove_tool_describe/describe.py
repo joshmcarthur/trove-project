@@ -176,14 +176,12 @@ def describe(tool_input: ToolInput) -> object:
 def _api_key() -> str:
     api_key = os.environ.get("TROVE_DESCRIBE_API_KEY")
     api_key_file = os.environ.get("TROVE_DESCRIBE_API_KEY_FILE")
-    if api_key and api_key_file:
-        raise ValueError(
-            "set only one of TROVE_DESCRIBE_API_KEY and TROVE_DESCRIBE_API_KEY_FILE"
-        )
-    if api_key_file:
+    if api_key:
+        value = api_key.strip()
+    elif api_key_file:
         value = Path(api_key_file).read_text(encoding="utf-8").strip()
     else:
-        value = api_key
+        value = ""
     if not value:
         raise ValueError("a TROVE_DESCRIBE API key or API key file is required")
     return value
