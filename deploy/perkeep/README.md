@@ -109,10 +109,14 @@ package's documented options for its API base, mode, timeout, and routing.
 The provider is opt-in, and provider-private record content can be sent when
 the runtime is configured with a provider and credentials.
 
-The `describe@1` tool uses the same `TROVE_DECISION_API_KEY` or
-`TROVE_DECISION_API_KEY_FILE` credential. Set `TROVE_DESCRIBE_MODEL` to a
-supported multi-modal model to enable describe. The describe tool image is
-built with:
+The `describe@1` tool requires `TROVE_DESCRIBE_API_KEY` or
+`TROVE_DESCRIBE_API_KEY_FILE` in application code. Set `TROVE_DESCRIBE_MODEL`
+to a supported multi-modal model to enable describe.
+
+The Compose deployment defaults `TROVE_DESCRIBE_API_KEY` and
+`TROVE_DESCRIBE_API_KEY_FILE` to the corresponding decision variables. Set
+separate describe credentials when the describe provider needs its own key.
+The describe tool image is built with:
 
 ```bash
 docker build \

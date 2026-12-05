@@ -83,8 +83,21 @@ def test_declares_entry_point_and_bounded_options():
 
 def test_model_is_required(monkeypatch, tmp_path):
     monkeypatch.delenv("TROVE_DESCRIBE_MODEL", raising=False)
-    monkeypatch.setenv("TROVE_DECISION_API_KEY", "secret-key")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
     with pytest.raises(ValueError, match="TROVE_DESCRIBE_MODEL is required"):
+        describe(_input(tmp_path, _png()))
+
+
+def test_api_key_is_required(monkeypatch, tmp_path):
+    monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
+    monkeypatch.delenv("TROVE_DESCRIBE_API_KEY", raising=False)
+    monkeypatch.delenv("TROVE_DESCRIBE_API_KEY_FILE", raising=False)
+    monkeypatch.setenv("TROVE_DECISION_API_KEY", "decision-secret")
+
+    with pytest.raises(
+        ValueError,
+        match="TROVE_DESCRIBE API key or API key file is required",
+    ):
         describe(_input(tmp_path, _png()))
 
 
@@ -96,7 +109,7 @@ def test_image_request_uses_stubbed_provider(monkeypatch, tmp_path):
         return _response()
 
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
-    monkeypatch.setenv("TROVE_DECISION_API_KEY", "secret-key")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
     monkeypatch.setattr(OpenRouterClient, "post", post)
 
     result = describe(_input(tmp_path, _png()))
@@ -121,13 +134,25 @@ def test_heic_fixture_is_sent_as_an_image(monkeypatch, tmp_path):
         return _response()
 
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
-    monkeypatch.setenv("TROVE_DECISION_API_KEY", "secret-key")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
     monkeypatch.setattr(OpenRouterClient, "post", post)
 
     result = describe(_input(tmp_path, HEIC.read_bytes(), "image/heic"))
 
     assert result["caption"] == "A blue square"
     assert '"type": "input_image"' in json.dumps(calls[0][1])
+
+
+def test_transparent_png_is_composited_onto_white(tmp_path):
+    from trove_tool_describe.describe import _prepare_image
+
+    source = tmp_path / "transparent.png"
+    transparent = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    transparent.save(source)
+
+    result = _prepare_image(source)
+
+    assert result.getpixel((5, 5)) == (255, 255, 255)
 
 
 @pytest.mark.skipif(
@@ -162,7 +187,7 @@ def test_video_fixture_is_sampled(monkeypatch, tmp_path):
         return _response()
 
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
-    monkeypatch.setenv("TROVE_DECISION_API_KEY", "secret-key")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
     monkeypatch.setattr(OpenRouterClient, "post", post)
 
     describe(
@@ -181,7 +206,7 @@ def test_video_fixture_is_sampled(monkeypatch, tmp_path):
 
 def test_output_limit_and_unsupported_mime(monkeypatch, tmp_path):
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
-    monkeypatch.setenv("TROVE_DECISION_API_KEY", "secret-key")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
     monkeypatch.setattr(
         OpenRouterClient,
         "post",
@@ -207,19 +232,21 @@ def test_output_limit_and_unsupported_mime(monkeypatch, tmp_path):
 
 def test_image_source_over_limit_is_rejected_before_provider(monkeypatch, tmp_path):
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
-    monkeypatch.setenv("TROVE_DECISION_API_KEY", "secret-key")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
     with pytest.raises(ValueError, match="image source exceeds"):
         describe(_input(tmp_path, b"x" * (16 * 1024 * 1024 + 1)))
 
 
 def test_ffmpeg_failure_is_explicit(monkeypatch, tmp_path):
+    monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
     monkeypatch.setattr(
         "trove_tool_describe.describe._video_duration",
         lambda path: 1.0,
     )
 
     def fail(*args, **kwargs):
-        raise subprocess.CalledProcessError(1, "ffmpeg")
+        raise subprocess.CalledProcessError(1, "ffmpeg", stderr=b"")
 
     monkeypatch.setattr(
         "trove_tool_describe.describe.subprocess.run",
@@ -238,8 +265,8 @@ def test_ffmpeg_failure_is_explicit(monkeypatch, tmp_path):
 def test_api_key_from_file(monkeypatch, tmp_path):
     key_file = tmp_path / "key"
     key_file.write_text("file-secret\n")
-    monkeypatch.delenv("TROVE_DECISION_API_KEY", raising=False)
-    monkeypatch.setenv("TROVE_DECISION_API_KEY_FILE", str(key_file))
+    monkeypatch.delenv("TROVE_DESCRIBE_API_KEY", raising=False)
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY_FILE", str(key_file))
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
 
     seen = []
@@ -260,7 +287,7 @@ def test_api_key_from_file(monkeypatch, tmp_path):
 
 def test_provider_failure_writes_no_output_claim(monkeypatch):
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
-    monkeypatch.setenv("TROVE_DECISION_API_KEY", "secret-key")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
 
     def post(self, path, value):
         raise OpenRouterError("provider failure")
@@ -271,7 +298,6 @@ def test_provider_failure_writes_no_output_claim(monkeypatch):
         def __init__(self):
             self.attrs = {"camliContent": [FILE_REF]}
             self.claims = []
-            self.calls = []
 
         def describe(self, ref):
             if ref == REF:
@@ -301,13 +327,6 @@ def test_provider_failure_writes_no_output_claim(monkeypatch):
 
     client = Client()
     record = RecordContext.load(client, REF)
-    decision = Decision(
-        "trove-decisions",
-        "1",
-        (),
-        "test",
-    )
-    # Replace the empty decision with a real chosen tool.
     choice = SimpleNamespace(
         tool=DESCRIBE,
         options=Options(),
