@@ -211,8 +211,8 @@ class _Client:
             "file": {"wholeRef": whole, "mimeType": "image/png"},
         }
 
-    def fetch_file(self, ref, max_bytes):
-        return self.content
+    def download_file(self, ref, path):
+        path.write_bytes(self.content)
 
     def fetch_blob(self, ref, max_bytes):
         return self.blobs[ref]

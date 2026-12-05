@@ -8,7 +8,7 @@ from trove_tool_snapshot.snapshot import _validate_public_url, page_snapshot
 
 def _input(options=None, url="https://example.com/page"):
     record = SimpleNamespace(attributes=MappingProxyType({"url": (url,)}))
-    return ToolInput(record, options or Options(), b"unused")
+    return ToolInput(record, options or Options(), None)
 
 
 def test_declares_entry_point_and_bounded_options():
@@ -24,7 +24,7 @@ def test_declares_entry_point_and_bounded_options():
 def test_rejects_missing_url():
     record = SimpleNamespace(attributes=MappingProxyType({}))
     with pytest.raises(ValueError, match="exactly one URL"):
-        page_snapshot(ToolInput(record, Options(), b""))
+        page_snapshot(ToolInput(record, Options(), None))
 
 
 def test_rejects_unsafe_scheme():

@@ -12,6 +12,7 @@ from trove_perkeep import (
     PerkeepError,
     ResponseTooLarge,
     SearchWatch,
+    perkeep_client,
 )
 
 PASSWORD = "unit-test-secret"
@@ -157,6 +158,40 @@ def test_fetch_file_refuses_content_over_the_limit(perkeep):
 def test_fetch_file_needs_a_download_helper(perkeep):
     with pytest.raises(PerkeepError, match="downloadHelper"):
         perkeep.client().fetch_file(FILE, 5)
+
+
+def test_download_file_streams_to_the_destination(perkeep, tmp_path):
+    perkeep.routes["/?camli.mode=config"] = (
+        200,
+        _discovery(downloadHelper="/ui/download/"),
+    )
+    perkeep.routes[f"/ui/download/{FILE}/"] = (200, b"12345")
+    destination = tmp_path / "content"
+
+    perkeep.client().download_file(FILE, destination, 5)
+
+    assert destination.read_bytes() == b"12345"
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_download_file_refuses_content_over_the_limit(
+    perkeep, tmp_path, monkeypatch, declared
+):
+    if not declared:
+        monkeypatch.setattr(perkeep_client, "_declared_length", lambda response: 0)
+    perkeep.routes["/?camli.mode=config"] = (
+        200,
+        _discovery(downloadHelper="/ui/download/"),
+    )
+    perkeep.routes[f"/ui/download/{FILE}/"] = (200, b"123456")
+
+    with pytest.raises(ResponseTooLarge, match="larger than 5 bytes"):
+        perkeep.client().download_file(FILE, tmp_path / "content", 5)
+
+
+def test_download_file_needs_a_download_helper(perkeep, tmp_path):
+    with pytest.raises(PerkeepError, match="downloadHelper"):
+        perkeep.client().download_file(FILE, tmp_path / "content")
 
 
 def test_error_keeps_status_operation_and_path_without_credentials(perkeep):

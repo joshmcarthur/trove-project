@@ -4,8 +4,10 @@ import json
 import re
 import secrets
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -15,6 +17,7 @@ from .perkeep_error import PerkeepError, response_detail
 from .search_watch import SearchWatch
 
 _BLOB_REF = re.compile(r"^[a-z0-9]+-[0-9a-f]+$")
+MAX_FILE_BYTES = 4 * 1024 * 1024 * 1024
 
 
 class ResponseTooLarge(ValueError):
@@ -24,12 +27,17 @@ class ResponseTooLarge(ValueError):
     """
 
 
-def verify_content(content: bytes, ref: str) -> None:
-    """Verify downloaded whole content against a supported Perkeep blob ref."""
+def verify_content(content: bytes | Path, ref: str) -> None:
+    """Verify downloaded whole content, in memory or in a file, against a ref."""
     algorithm, _, digest = ref.partition("-")
     if algorithm not in {"sha1", "sha224", "sha256"}:
         raise PerkeepError("fetch file", f"cannot verify content against {ref}")
-    if hashlib.new(algorithm, content).hexdigest() != digest:
+    if isinstance(content, Path):
+        with content.open("rb") as file:
+            actual = hashlib.file_digest(file, algorithm).hexdigest()
+    else:
+        actual = hashlib.new(algorithm, content).hexdigest()
+    if actual != digest:
         raise PerkeepError("fetch file", f"content does not match {ref}")
 
 
@@ -208,6 +216,30 @@ class PerkeepClient:
             max_bytes=max_bytes,
         )
 
+    def download_file(
+        self, file_ref: str, destination: Path, max_bytes: int = MAX_FILE_BYTES
+    ) -> None:
+        """Stream a file's whole content to ``destination``.
+
+        Raises ``ResponseTooLarge`` above ``max_bytes``. The caller owns
+        ``destination`` and removes it, also after an error.
+        """
+        if self._download_root is None:
+            raise PerkeepError("download file", "discovery has no downloadHelper")
+        path = f"{self._download_root}{_require_ref(file_ref)}/"
+        with (
+            self._response("download file", path) as response,
+            destination.open("wb") as file,
+        ):
+            if _declared_length(response) > max_bytes:
+                raise ResponseTooLarge(f"{path} is larger than {max_bytes} bytes")
+            written = 0
+            while chunk := response.read(1024 * 1024):
+                written += len(chunk)
+                if written > max_bytes:
+                    raise ResponseTooLarge(f"{path} is larger than {max_bytes} bytes")
+                file.write(chunk)
+
     def create_permanode(self) -> str:
         """Create a signed permanode and return its ref."""
         return self.upload_blob(
@@ -356,18 +388,29 @@ class PerkeepClient:
         headers: dict[str, str] | None = None,
         max_bytes: int | None = None,
     ) -> bytes:
+        with self._response(operation, path, data, headers) as response:
+            if max_bytes is None:
+                return response.read()
+            declared = _declared_length(response)
+            body = b"" if declared > max_bytes else response.read(max_bytes + 1)
+            if declared > max_bytes or len(body) > max_bytes:
+                raise ResponseTooLarge(f"{path} is larger than {max_bytes} bytes")
+            return body
+
+    @contextmanager
+    def _response(
+        self,
+        operation: str,
+        path: str,
+        data: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Iterator[Any]:
+        """Yield an open response; map HTTP and I/O errors to ``PerkeepError``."""
         request = Request(self._origin + path, data=data, headers=headers or {})
         request.add_unredirected_header("Authorization", self._authorization)
         try:
             with urlopen(request, timeout=self._timeout) as response:
-                if max_bytes is None:
-                    return response.read()
-                length = response.headers.get("Content-Length", "")
-                declared = int(length) if length.isascii() and length.isdigit() else 0
-                body = b"" if declared > max_bytes else response.read(max_bytes + 1)
-                if declared > max_bytes or len(body) > max_bytes:
-                    raise ResponseTooLarge(f"{path} is larger than {max_bytes} bytes")
-                return body
+                yield response
         except HTTPError as error:
             raise PerkeepError(
                 operation,
@@ -379,3 +422,8 @@ class PerkeepClient:
             raise PerkeepError(operation, str(error.reason), path=path) from error
         except OSError as error:
             raise PerkeepError(operation, str(error), path=path) from error
+
+
+def _declared_length(response: Any) -> int:
+    length = response.headers.get("Content-Length", "")
+    return int(length) if length.isascii() and length.isdigit() else 0

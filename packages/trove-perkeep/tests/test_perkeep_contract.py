@@ -34,6 +34,7 @@ from trove_perkeep import (
     run_tools,
     settle,
 )
+from trove_perkeep.perkeep_client import verify_content
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TROVE_TEST_PERKEEP") != "1",
@@ -829,6 +830,18 @@ def test_fetch_file_is_bounded_through_the_download_helper(client):
     assert client.fetch_file(captured.file_ref, len(data)) == data
     with pytest.raises(ResponseTooLarge):
         client.fetch_file(captured.file_ref, len(data) - 1)
+
+
+def test_download_file_streams_verified_content(client, tmp_path):
+    data = secrets.token_bytes(2048)
+    captured = client.capture(data, file_name="download.bin")
+    destination = tmp_path / "content"
+
+    client.download_file(captured.file_ref, destination)
+
+    verify_content(destination, captured.content_ref)
+    with pytest.raises(ResponseTooLarge):
+        client.download_file(captured.file_ref, destination, len(data) - 1)
 
 
 def _settle_flow(client, ref, policy_name, version, model=None):

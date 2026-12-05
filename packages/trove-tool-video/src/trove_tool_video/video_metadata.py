@@ -15,7 +15,6 @@ MIME_TYPES = {
     "video/webm",
     "video/mpeg",
 }
-MAX_BYTES = 16 * 1024 * 1024
 MAX_DURATION_SECONDS = 24 * 60 * 60
 MAX_PIXELS = 64_000_000
 FFPROBE_TIMEOUT = 30.0
@@ -74,12 +73,12 @@ def video_metadata(tool_input: ToolInput) -> object:
     mime_type = tool_input.record.mime_type
     if mime_type not in MIME_TYPES:
         raise ValueError(f"unsupported video MIME type {mime_type!r}")
-    if len(tool_input.content) > MAX_BYTES:
-        raise ValueError(f"video exceeds {MAX_BYTES} bytes")
     if options.poster_timestamp > MAX_DURATION_SECONDS:
         raise ValueError(f"poster timestamp exceeds {MAX_DURATION_SECONDS} seconds")
 
-    probe = _ffprobe(tool_input.content)
+    if tool_input.content_path is None:
+        raise ValueError("video record has no file content")
+    probe = _ffprobe(tool_input.content_path)
     format_data = probe.get("format")
     streams = probe.get("streams")
     if not isinstance(format_data, dict) or not isinstance(streams, list):
@@ -131,7 +130,7 @@ def video_metadata(tool_input: ToolInput) -> object:
     return VideoMetadataResult.model_validate(result).model_dump(mode="json")
 
 
-def _ffprobe(content: bytes) -> dict[str, object]:
+def _ffprobe(path: Path) -> dict[str, object]:
     try:
         completed = subprocess.run(
             [
@@ -142,9 +141,8 @@ def _ffprobe(content: bytes) -> dict[str, object]:
                 "json",
                 "-show_format",
                 "-show_streams",
-                "-",
+                str(path),
             ],
-            input=content,
             capture_output=True,
             timeout=FFPROBE_TIMEOUT,
             check=False,

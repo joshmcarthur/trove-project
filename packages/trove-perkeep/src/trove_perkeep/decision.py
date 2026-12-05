@@ -3,7 +3,9 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from importlib.metadata import PackageNotFoundError, entry_points, version
+from pathlib import Path
 from types import MappingProxyType
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
@@ -37,6 +39,7 @@ MAX_IDENTITY_CHARS = 64
 MAX_MODEL_PARTS = 16
 MAX_MODEL_TEXT_CHARS = 64 * 1024
 MAX_MODEL_CONTENT_BYTES = 16 * 1024 * 1024
+MAX_CONTENT_BYTES = 16 * 1024 * 1024
 MAX_MODEL_DATA_CHARS = 24 * 1024 * 1024
 MAX_MODEL_URL_CHARS = 4096
 MAX_MODEL_REF_CHARS = 128
@@ -251,18 +254,29 @@ class DecisionModelContent:
 
 @dataclass(frozen=True)
 class ToolInput:
-    """What a tool run sees: one bounded record, options, content and prior outputs.
+    """What a tool run sees: one record, options, content and prior outputs.
 
-    ``content`` is the record's whole file content, read within a size limit,
-    or ``None`` for a tool that declares ``requires_content=False``. A tool
-    never receives the Perkeep client. ``outputs`` contains results from
+    ``content_path`` is a read-only file with the record's whole, verified
+    content, or ``None`` for a tool that declares ``requires_content=False``.
+    ``content`` reads that file into memory within ``MAX_CONTENT_BYTES``. A
+    tool never receives the Perkeep client. ``outputs`` contains results from
     earlier successful tools in the same decision and is read-only.
     """
 
     record: RecordContext
     options: BaseModel
-    content: bytes | None
+    content_path: Path | None
     outputs: Mapping[str, object] = field(default_factory=dict)
+
+    @cached_property
+    def content(self) -> bytes | None:
+        if self.content_path is None:
+            return None
+        with self.content_path.open("rb") as file:
+            content = file.read(MAX_CONTENT_BYTES + 1)
+        if len(content) > MAX_CONTENT_BYTES:
+            raise ValueError(f"record content exceeds {MAX_CONTENT_BYTES} bytes")
+        return content
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "outputs", MappingProxyType(dict(self.outputs)))

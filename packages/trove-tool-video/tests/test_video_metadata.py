@@ -1,3 +1,5 @@
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +10,10 @@ from trove_tool_video.video_metadata import video_metadata
 
 def _tool_input(content=b"video", mime="video/mp4", options=None):
     record = SimpleNamespace(mime_type=mime)
-    return ToolInput(record, options or Options(), content)
+    with NamedTemporaryFile(suffix=".bin", delete=False) as file:
+        file.write(content)
+        path = Path(file.name)
+    return ToolInput(record, options or Options(), path)
 
 
 def test_declares_entry_point_and_bounded_options():
@@ -50,8 +55,6 @@ def test_extracts_bounded_metadata(monkeypatch):
     assert result.ffprobeVersion == "ffprobe version 6.1"
 
 
-def test_rejects_unsupported_mime_and_oversize_input():
+def test_rejects_unsupported_mime():
     with pytest.raises(ValueError, match="unsupported video MIME"):
         video_metadata(_tool_input(mime="image/png"))
-    with pytest.raises(ValueError, match="video exceeds"):
-        video_metadata(_tool_input(content=b"x" * (16 * 1024 * 1024 + 1)))
