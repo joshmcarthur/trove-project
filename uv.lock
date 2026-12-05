@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-03T00:55:34.039715Z"
+exclude-newer = "2026-12-04T09:10:32.425523Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
@@ -14,6 +14,7 @@ members = [
     "trove-provider-openrouter",
     "trove-tool-colours",
     "trove-tool-crop",
+    "trove-tool-describe",
     "trove-tool-document",
     "trove-tool-ocr",
     "trove-tool-snapshot",
@@ -725,7 +726,7 @@ wheels = [
 
 [[package]]
 name = "trove"
-version = "1.0.0"
+version = "1.2.0"
 source = { virtual = "." }
 dependencies = [
     { name = "trove-perkeep" },
@@ -741,6 +742,7 @@ dependencies = [
 [package.optional-dependencies]
 openrouter = [
     { name = "trove-decision-openrouter" },
+    { name = "trove-tool-describe" },
 ]
 
 [package.dev-dependencies]
@@ -752,6 +754,7 @@ dev = [
     { name = "trove-provider-openrouter" },
     { name = "trove-tool-colours" },
     { name = "trove-tool-crop" },
+    { name = "trove-tool-describe" },
     { name = "trove-tool-document" },
     { name = "trove-tool-ocr" },
     { name = "trove-tool-snapshot" },
@@ -766,6 +769,7 @@ requires-dist = [
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
+    { name = "trove-tool-describe", marker = "extra == 'openrouter'", editable = "packages/trove-tool-describe" },
     { name = "trove-tool-document", editable = "packages/trove-tool-document" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
     { name = "trove-tool-snapshot", editable = "packages/trove-tool-snapshot" },
@@ -783,6 +787,7 @@ dev = [
     { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
+    { name = "trove-tool-describe", editable = "packages/trove-tool-describe" },
     { name = "trove-tool-document", editable = "packages/trove-tool-document" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
     { name = "trove-tool-snapshot", editable = "packages/trove-tool-snapshot" },
@@ -893,6 +898,29 @@ requires-dist = [
     { name = "pillow", specifier = "==13.0.0" },
     { name = "pillow-heif", specifier = "==1.9.0" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
+
+[[package]]
+name = "trove-tool-describe"
+version = "0.1.0"
+source = { editable = "packages/trove-tool-describe" }
+dependencies = [
+    { name = "trove-perkeep" },
+    { name = "trove-provider-openrouter" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+    { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
 ]
 
 [package.metadata.requires-dev]

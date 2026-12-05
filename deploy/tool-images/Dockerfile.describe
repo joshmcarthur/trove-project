@@ -1,0 +1,9 @@
+ARG TROVE_CORE_IMAGE=trove-core:local
+FROM ${TROVE_CORE_IMAGE}
+
+USER root
+WORKDIR /app
+RUN uv sync --frozen --no-dev --package trove-tool-describe
+
+USER trove
+WORKDIR /var/lib/trove

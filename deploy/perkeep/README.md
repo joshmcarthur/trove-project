@@ -109,6 +109,27 @@ package's documented options for its API base, mode, timeout, and routing.
 The provider is opt-in, and provider-private record content can be sent when
 the runtime is configured with a provider and credentials.
 
+The `describe@1` tool can use its own `TROVE_DESCRIBE_API_KEY` or
+`TROVE_DESCRIBE_API_KEY_FILE` credential. Set `TROVE_DESCRIBE_MODEL` to a
+supported multi-modal model to enable describe.
+
+The Compose deployment defaults each describe credential variable to the
+matching decision credential variable. When both describe variables resolve,
+`TROVE_DESCRIBE_API_KEY` takes precedence.
+Describe sends the original HEIC, image, or video file directly to the
+configured vision model. It does not require Pillow or ffmpeg preprocessing.
+The describe tool image is built with:
+
+```bash
+docker build \
+  --build-arg TROVE_CORE_IMAGE=trove-core:local \
+  -f deploy/tool-images/Dockerfile.describe \
+  -t trove-describe:local .
+```
+
+Changing the describe model does not invalidate older claims. Bump the tool
+version before changing the model or prompt when re-description is required.
+
 ## Health and logs
 
 ```bash
