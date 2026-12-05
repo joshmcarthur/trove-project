@@ -8,7 +8,6 @@ dependencies = [
     "trove-perkeep",
     "trove-tool-colours",
     "trove-tool-crop",
-    "trove-tool-describe",
     "trove-tool-document",
     "trove-tool-ocr",
     "trove-tool-video",
@@ -17,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-openrouter = ["trove-decision-openrouter"]
+openrouter = ["trove-decision-openrouter", "trove-tool-describe"]
 
 [dependency-groups]
 dev = [

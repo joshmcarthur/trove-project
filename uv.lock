@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-04T05:22:31.159225Z"
+exclude-newer = "2026-12-04T07:32:51.250898Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
@@ -732,7 +732,6 @@ dependencies = [
     { name = "trove-perkeep" },
     { name = "trove-tool-colours" },
     { name = "trove-tool-crop" },
-    { name = "trove-tool-describe" },
     { name = "trove-tool-document" },
     { name = "trove-tool-ocr" },
     { name = "trove-tool-snapshot" },
@@ -743,6 +742,7 @@ dependencies = [
 [package.optional-dependencies]
 openrouter = [
     { name = "trove-decision-openrouter" },
+    { name = "trove-tool-describe" },
 ]
 
 [package.dev-dependencies]
@@ -769,7 +769,7 @@ requires-dist = [
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
     { name = "trove-tool-colours", editable = "packages/trove-tool-colours" },
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
-    { name = "trove-tool-describe", editable = "packages/trove-tool-describe" },
+    { name = "trove-tool-describe", marker = "extra == 'openrouter'", editable = "packages/trove-tool-describe" },
     { name = "trove-tool-document", editable = "packages/trove-tool-document" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
     { name = "trove-tool-snapshot", editable = "packages/trove-tool-snapshot" },

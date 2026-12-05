@@ -53,7 +53,7 @@ services:
       TROVE_DECISION_API_KEY_FILE: ${TROVE_DECISION_API_KEY_FILE:-}
       TROVE_DECISION_OPTIONS: ${TROVE_DECISION_OPTIONS:-{}}
       TROVE_DECISION_TIMEOUT: ${TROVE_DECISION_TIMEOUT:-30}
-      TROVE_DESCRIBE_MODEL: ${TROVE_DESCRIBE_MODEL:-qwen/qwen3.8-omni-flash}
+      TROVE_DESCRIBE_MODEL: ${TROVE_DESCRIBE_MODEL:-}
     volumes:
       - perkeep-data:/var/lib/perkeep:ro
     networks: [private, egress]
