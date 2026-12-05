@@ -1,5 +1,6 @@
 import hashlib
 import json
+from tempfile import NamedTemporaryFile
 
 import pytest
 from pydantic import BaseModel
@@ -42,6 +43,14 @@ class Client:
     def fetch_file(self, ref, max_bytes):
         self.calls.append(("fetch_file",))
         return b"hello world"
+
+    def open_file(self, ref, content_ref):
+        self.calls.append(("open_file",))
+        file = NamedTemporaryFile(prefix="trove-test-", delete=False)
+        file.write(b"hello world")
+        file.flush()
+        file.seek(0)
+        return file
 
     def upload_blob(self, data):
         self.calls.append(("upload_blob",))

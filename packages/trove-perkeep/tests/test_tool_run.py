@@ -2,6 +2,9 @@ import hashlib
 import json
 import threading
 from importlib.metadata import PackageNotFoundError
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from types import SimpleNamespace
 
 import pytest
 from pydantic import BaseModel
@@ -13,6 +16,7 @@ from trove_perkeep import (
     ResponseTooLarge,
     Tool,
     ToolBlob,
+    ToolInput,
     ToolOutput,
     run_tools,
     tool_run,
@@ -41,6 +45,7 @@ class Client:
         self.content = content
         self.calls = []
         self.blobs = {}
+        self.opened = []
 
     def describe(self, ref):
         if ref == REF:
@@ -52,6 +57,19 @@ class Client:
         if isinstance(self.content, Exception):
             raise self.content
         return self.content
+
+    def open_file(self, ref, content_ref):
+        self.calls.append(("open_file", ref, content_ref))
+        if isinstance(self.content, Exception):
+            raise self.content
+        if "sha224-" + hashlib.sha224(self.content).hexdigest() != content_ref:
+            raise PerkeepError("open file", "content does not match")
+        file = NamedTemporaryFile(prefix="trove-test-", delete=False)
+        file.write(self.content)
+        file.flush()
+        file.seek(0)
+        self.opened.append(Path(file.name))
+        return file
 
     def fetch_blob(self, ref, max_bytes):
         self.calls.append(("fetch_blob", ref, max_bytes))
@@ -83,7 +101,7 @@ def test_truncated_content_is_never_published():
     with pytest.raises(PerkeepError, match="does not match"):
         _run(client, _tool())
 
-    assert [call[0] for call in client.calls] == ["fetch_file"]
+    assert [call[0] for call in client.calls] == ["open_file"]
 
 
 def _tool(name="count", run=_count, dependencies=()):
@@ -111,6 +129,19 @@ def test_no_op_decision_makes_no_client_call():
 
     assert run_tools(client, record, decision) == ()
     assert client.calls == []
+
+
+def test_tool_input_content_keeps_the_memory_bound(tmp_path):
+    path = tmp_path / "record.bin"
+    path.write_bytes(b"x" * (tool_run.MAX_CONTENT_BYTES + 1))
+    tool_input = ToolInput(
+        SimpleNamespace(),
+        Options(),
+        path,
+    )
+
+    with pytest.raises(ValueError, match="record content exceeds"):
+        _ = tool_input.content
 
 
 def test_url_only_content_free_tool_runs_without_fetching():
@@ -165,6 +196,15 @@ def test_url_only_content_tool_fails_without_fetching():
     assert client.calls == []
 
 
+def test_run_tools_deletes_the_temporary_file():
+    client = Client()
+
+    _run(client, _tool())
+
+    assert len(client.opened) == 1
+    assert not client.opened[0].exists()
+
+
 def test_output_blob_is_uploaded_before_the_claim_refers_to_it():
     client = Client()
 
@@ -172,11 +212,11 @@ def test_output_blob_is_uploaded_before_the_claim_refers_to_it():
 
     assert run.status == "written" and run.ok
     assert [call[0] for call in client.calls] == [
-        "fetch_file",
+        "open_file",
         "upload_blob",
         "add_attribute",
     ]
-    assert client.calls[0] == ("fetch_file", FILE_REF, tool_run.MAX_CONTENT_BYTES)
+    assert client.calls[0] == ("open_file", FILE_REF, WHOLE_REF)
     assert client.calls[2] == (
         "add_attribute",
         REF,
@@ -325,7 +365,7 @@ def test_retry_reuses_the_claimed_output_ref():
 
     assert (again.status, again.output_ref) == ("reused", written.output_ref)
     assert retry.calls == [
-        ("fetch_file", FILE_REF, tool_run.MAX_CONTENT_BYTES),
+        ("open_file", FILE_REF, WHOLE_REF),
         ("fetch_blob", written.output_ref, tool_run.MAX_OUTPUT_BYTES),
     ]
 
@@ -490,7 +530,7 @@ def test_claim_lookup_propagates_perkeep_errors():
     with pytest.raises(PerkeepError, match="unavailable"):
         _run(client, _tool(run=lambda _: pytest.fail("tool ran")))
 
-    assert [call[0] for call in client.calls] == ["fetch_file", "fetch_blob"]
+    assert [call[0] for call in client.calls] == ["open_file", "fetch_blob"]
 
 
 def test_changed_input_writes_a_new_output_ref_and_claim():
@@ -545,7 +585,7 @@ def test_unusable_results_fail_without_writes(result):
     (run,) = _run(client, _tool(run=lambda tool_input: result))[2]
 
     assert run.status == "failed"
-    assert [call[0] for call in client.calls] == ["fetch_file"]
+    assert [call[0] for call in client.calls] == ["open_file"]
 
 
 def test_system_exit_and_deep_results_fail_without_stopping_other_tools():
@@ -611,7 +651,7 @@ def test_overrunning_tool_times_out_without_writes(monkeypatch):
         release.set()
 
     assert run.status == "timeout" and "exceeded" in run.error
-    assert [call[0] for call in client.calls] == ["fetch_file"]
+    assert [call[0] for call in client.calls] == ["open_file"]
 
 
 def test_oversize_content_fails_every_tool_and_runs_none():
@@ -623,7 +663,7 @@ def test_oversize_content_fails_every_tool_and_runs_none():
     runs = _run(client, _tool("a", never), _tool("b", never))[2]
 
     assert [(run.status, run.error) for run in runs] == [("failed", "too big")] * 2
-    assert [call[0] for call in client.calls] == ["fetch_file"]
+    assert [call[0] for call in client.calls] == ["open_file"]
 
 
 def test_perkeep_errors_propagate_for_retry():

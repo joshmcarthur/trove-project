@@ -1,11 +1,13 @@
 import base64
 import json
+import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from importlib.metadata import PackageNotFoundError, entry_points, version
 from types import MappingProxyType
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, BinaryIO, Literal
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -20,7 +22,6 @@ from pydantic import (
 from .perkeep_client import (
     PerkeepClient,
     ResponseTooLarge,
-    verify_content,
 )
 from .perkeep_error import _DETAIL_LIMIT
 from .record_context import RecordContext
@@ -37,6 +38,7 @@ MAX_IDENTITY_CHARS = 64
 MAX_MODEL_PARTS = 16
 MAX_MODEL_TEXT_CHARS = 64 * 1024
 MAX_MODEL_CONTENT_BYTES = 16 * 1024 * 1024
+MAX_CONTENT_BYTES = 16 * 1024 * 1024
 MAX_MODEL_DATA_CHARS = 24 * 1024 * 1024
 MAX_MODEL_URL_CHARS = 4096
 MAX_MODEL_REF_CHARS = 128
@@ -251,18 +253,32 @@ class DecisionModelContent:
 
 @dataclass(frozen=True)
 class ToolInput:
-    """What a tool run sees: one bounded record, options, content and prior outputs.
+    """What a tool run sees: one record, options, content file and prior outputs.
 
-    ``content`` is the record's whole file content, read within a size limit,
-    or ``None`` for a tool that declares ``requires_content=False``. A tool
-    never receives the Perkeep client. ``outputs`` contains results from
-    earlier successful tools in the same decision and is read-only.
+    ``content_file`` is the record's whole file content, or ``None`` for a tool
+    that declares ``requires_content=False``. ``content`` lazily reads it with
+    a 16 MiB memory bound. A tool never receives the Perkeep client.
+    ``outputs`` contains results from earlier successful tools and is read-only.
     """
 
     record: RecordContext
     options: BaseModel
-    content: bytes | None
+    content_file: BinaryIO | None
     outputs: Mapping[str, object] = field(default_factory=dict)
+
+    @cached_property
+    def content(self) -> bytes | None:
+        if self.content_file is None:
+            return None
+        if hasattr(self.content_file, "__fspath__"):
+            content_path = os.fspath(self.content_file)
+        else:
+            content_path = str(self.content_file.name)
+        with open(content_path, "rb") as file:
+            content = file.read(MAX_CONTENT_BYTES + 1)
+        if len(content) > MAX_CONTENT_BYTES:
+            raise ValueError(f"record content exceeds {MAX_CONTENT_BYTES} bytes")
+        return content
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "outputs", MappingProxyType(dict(self.outputs)))
@@ -547,18 +563,27 @@ def decision_model_content(
     )
     if record.file_ref is not None and record.content_ref is not None:
         try:
-            content = client.fetch_file(record.file_ref, MAX_MODEL_CONTENT_BYTES)
+            content_file = client.open_file(
+                record.file_ref,
+                record.content_ref,
+                max_bytes=MAX_MODEL_CONTENT_BYTES,
+            )
+            content = content_file.read(MAX_MODEL_CONTENT_BYTES + 1)
         except ResponseTooLarge:
             diagnostics.append(
                 f"content exceeds {MAX_MODEL_CONTENT_BYTES} bytes; metadata used"
             )
         else:
-            verify_content(content, record.content_ref)
-            media, detail = _content_part(record, content)
-            if media is not None:
-                parts.append(media)
-            if detail is not None:
-                diagnostics.append(detail)
+            try:
+                media, detail = _content_part(record, content)
+                if media is not None:
+                    parts.append(media)
+                if detail is not None:
+                    diagnostics.append(detail)
+            finally:
+                name = content_file.name
+                content_file.close()
+                os.unlink(name)
     for uri in record.attributes.get("url", ()):
         try:
             parts.append(URLPart(uri=uri, title=_attribute_text(record, "title")))

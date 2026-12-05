@@ -1,10 +1,11 @@
 import json
+import os
 import threading
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from pydantic import BaseModel
 
@@ -15,7 +16,7 @@ from .decision import (
     ToolOutput,
     dependency_versions,
 )
-from .perkeep_client import PerkeepClient, ResponseTooLarge, is_blob_ref, verify_content
+from .perkeep_client import PerkeepClient, ResponseTooLarge, is_blob_ref
 from .perkeep_error import _DETAIL_LIMIT
 from .record_context import RecordContext
 
@@ -73,15 +74,15 @@ def run_tools(
     A tool failure or timeout is
     returned and does not stop the other tools. Perkeep errors propagate, and
     a caller that sees one retries; tools that already wrote are then reused.
-    Record content is read once per call, within ``MAX_CONTENT_BYTES``, and
-    must hash to the record's ``wholeRef`` so a cut-off download is never
-    published. ``record`` must be freshly loaded, and callers must not run one
-    record concurrently, or an equal claim can be added twice.
+    Record content is streamed once to a temporary file and verified against
+    the record's ``wholeRef``. Tools that need bytes use a bounded lazy read.
+    ``record`` must be freshly loaded, and callers must not run one record
+    concurrently, or an equal claim can be added twice.
     """
     if decision.no_op:
         return ()
     fingerprint = record.fingerprint()
-    content: bytes | None = None
+    content_file: BinaryIO | None = None
     content_failure = None
     if any(choice.tool.requires_content for choice in decision.tools):
         if record.file_ref is None or record.content_ref is None:
@@ -90,54 +91,71 @@ def run_tools(
             )
         else:
             try:
-                content = client.fetch_file(record.file_ref, MAX_CONTENT_BYTES)
-                verify_content(content, record.content_ref)
+                content_file = client.open_file(record.file_ref, record.content_ref)
             except ResponseTooLarge as error:
                 content_failure = _ToolFailure("failed", str(error))
-    runs = []
-    outputs: dict[str, object] = {}
-    output_refs: dict[str, str] = {}
-    for choice in decision.tools:
-        tool, options = choice.tool, choice.options
-        try:
-            if tool.requires_content and content_failure is not None:
-                raise content_failure
-            published, dependencies = _identity(tool, options)
-            match = _claimed_output(
-                client, record, tool, fingerprint, published, dependencies, output_refs
-            )
-            if match is not None:
-                ref, result = match
-                runs.append(ToolRun(tool, options, "reused", fingerprint, ref))
+    try:
+        runs = []
+        outputs: dict[str, object] = {}
+        output_refs: dict[str, str] = {}
+        for choice in decision.tools:
+            tool, options = choice.tool, choice.options
+            try:
+                if tool.requires_content and content_failure is not None:
+                    raise content_failure
+                published, dependencies = _identity(tool, options)
+                match = _claimed_output(
+                    client,
+                    record,
+                    tool,
+                    fingerprint,
+                    published,
+                    dependencies,
+                    output_refs,
+                )
+                if match is not None:
+                    ref, result = match
+                    runs.append(ToolRun(tool, options, "reused", fingerprint, ref))
+                    outputs[tool.name] = result
+                    output_refs[tool.name] = ref
+                    continue
+                envelope, result = _envelope(
+                    client,
+                    tool,
+                    options,
+                    record,
+                    fingerprint,
+                    content_file,
+                    published,
+                    dependencies,
+                    outputs,
+                    output_refs,
+                )
+                ref = client.upload_blob(envelope)
+                attribute = f"trove-output-{tool.name}"
+                reused = ref in record.attributes.get(attribute, ())
+                if not reused:
+                    client.add_attribute(record.ref, attribute, ref)
+                status: Status = "reused" if reused else "written"
+                runs.append(ToolRun(tool, options, status, fingerprint, ref))
                 outputs[tool.name] = result
                 output_refs[tool.name] = ref
-                continue
-            envelope, result = _envelope(
-                client,
-                tool,
-                options,
-                record,
-                fingerprint,
-                content,
-                published,
-                dependencies,
-                outputs,
-                output_refs,
-            )
-            ref = client.upload_blob(envelope)
-            attribute = f"trove-output-{tool.name}"
-            reused = ref in record.attributes.get(attribute, ())
-            if not reused:
-                client.add_attribute(record.ref, attribute, ref)
-            status: Status = "reused" if reused else "written"
-            runs.append(ToolRun(tool, options, status, fingerprint, ref))
-            outputs[tool.name] = result
-            output_refs[tool.name] = ref
-        except _ToolFailure as failure:
-            runs.append(
-                ToolRun(tool, options, failure.status, fingerprint, error=str(failure))
-            )
-    return tuple(runs)
+            except _ToolFailure as failure:
+                runs.append(
+                    ToolRun(
+                        tool,
+                        options,
+                        failure.status,
+                        fingerprint,
+                        error=str(failure),
+                    )
+                )
+        return tuple(runs)
+    finally:
+        if content_file is not None:
+            name = content_file.name
+            content_file.close()
+            os.unlink(name)
 
 
 def _identity(tool: Tool, options: BaseModel) -> tuple[dict, dict]:
@@ -193,14 +211,17 @@ def _envelope(
     options: BaseModel,
     record: RecordContext,
     fingerprint: str,
-    content: bytes | None,
+    content_file: BinaryIO | None,
     published: dict,
     dependencies: dict,
     outputs: Mapping[str, object],
     output_refs: Mapping[str, str],
 ) -> tuple[bytes, object]:
     """Run the tool and return its canonical output bytes."""
-    result = _execute(tool, ToolInput(record, options, content, deepcopy(outputs)))
+    result = _execute(
+        tool,
+        ToolInput(record, options, content_file, deepcopy(outputs)),
+    )
     blob_refs: dict[str, object] = {}
     if isinstance(result, ToolOutput):
         output_result = result.result

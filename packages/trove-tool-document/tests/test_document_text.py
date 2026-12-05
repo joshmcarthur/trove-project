@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,10 @@ FIXTURES = Path(__file__).resolve().parents[3] / "tests/fixtures"
 
 def _input(content, mime="text/plain", options=None):
     record = SimpleNamespace(mime_type=mime)
-    return ToolInput(record, options or Options(), content)
+    with NamedTemporaryFile(suffix=".bin", delete=False) as file:
+        file.write(content)
+        path = Path(file.name)
+    return ToolInput(record, options or Options(), path)
 
 
 def test_declares_entry_point_and_options():
@@ -64,5 +68,5 @@ def test_encrypted_pdf_has_explicit_failure():
 def test_rejects_unsupported_mime_and_oversize_input():
     with pytest.raises(ValueError, match="unsupported document MIME"):
         extract_document_text(_input(b"x", "image/png"))
-    with pytest.raises(ValueError, match="document exceeds"):
+    with pytest.raises(ValueError, match="record content exceeds"):
         extract_document_text(_input(b"x" * (16 * 1024 * 1024 + 1)))

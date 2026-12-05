@@ -1,5 +1,6 @@
 from io import BytesIO
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 import pytest
@@ -19,7 +20,10 @@ def _png(image):
 
 def _input(content, mime="image/png", options=None):
     record = SimpleNamespace(mime_type=mime)
-    return ToolInput(record, options or Options(), content)
+    with NamedTemporaryFile(suffix=".bin", delete=False) as file:
+        file.write(content)
+        path = Path(file.name)
+    return ToolInput(record, options or Options(), path)
 
 
 def test_declares_entry_point_and_bounded_options():
@@ -98,7 +102,7 @@ def test_rejects_out_of_bounds_pixel_region():
 def test_rejects_unsupported_mime_and_oversize_input():
     with pytest.raises(ValueError, match="unsupported crop MIME"):
         crop_region(_input(b"x", "application/pdf"))
-    with pytest.raises(ValueError, match="image exceeds"):
+    with pytest.raises(ValueError, match="record content exceeds"):
         crop_region(_input(b"x" * (16 * 1024 * 1024 + 1)))
 
 

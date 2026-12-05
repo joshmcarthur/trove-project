@@ -1,12 +1,14 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from tempfile import NamedTemporaryFile
+from typing import Any, BinaryIO
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -15,6 +17,7 @@ from .perkeep_error import PerkeepError, response_detail
 from .search_watch import SearchWatch
 
 _BLOB_REF = re.compile(r"^[a-z0-9]+-[0-9a-f]+$")
+MAX_FILE_BYTES = 4 * 1024 * 1024 * 1024
 
 
 class ResponseTooLarge(ValueError):
@@ -193,20 +196,75 @@ class PerkeepClient:
             max_bytes=max_bytes,
         )
 
-    def fetch_file(self, file_ref: str, max_bytes: int) -> bytes:
-        """Return a file's whole content, or raise ``ResponseTooLarge``.
-
-        Uses Perkeep's download helper, which also serves files that are
-        stored as several chunks, where ``wholeRef`` is not a blob. At most
-        ``max_bytes + 1`` bytes are read.
-        """
+    def open_file(
+        self,
+        file_ref: str,
+        content_ref: str | None = None,
+        *,
+        max_bytes: int | None = None,
+    ) -> BinaryIO:
+        """Stream a whole file to a read-only temporary file and verify it."""
         if self._download_root is None:
-            raise PerkeepError("fetch file", "discovery has no downloadHelper")
-        return self._request(
-            "fetch file",
-            f"{self._download_root}{_require_ref(file_ref)}/",
-            max_bytes=max_bytes,
-        )
+            raise PerkeepError("open file", "discovery has no downloadHelper")
+        if max_bytes is None:
+            max_bytes = MAX_FILE_BYTES
+        if max_bytes < 0:
+            raise ValueError("max_bytes must be non-negative")
+        algorithm = digest = None
+        if content_ref is not None:
+            algorithm, _, digest = content_ref.partition("-")
+            if algorithm not in {"sha1", "sha224", "sha256"}:
+                raise PerkeepError(
+                    "open file", f"cannot verify content against {content_ref}"
+                )
+        file: BinaryIO | None = None
+        try:
+            response = self._open_response(
+                "open file",
+                f"{self._download_root}{_require_ref(file_ref)}/",
+            )
+            with response:
+                length = response.headers.get("Content-Length", "")
+                declared = int(length) if length.isascii() and length.isdigit() else 0
+                if declared > max_bytes:
+                    raise ResponseTooLarge(
+                        f"open file is larger than {max_bytes} bytes"
+                    )
+                temp = NamedTemporaryFile(mode="w+b", prefix="trove-", delete=False)
+                file = temp
+                hasher = hashlib.new(algorithm) if algorithm is not None else None
+                total = 0
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ResponseTooLarge(
+                            f"open file is larger than {max_bytes} bytes"
+                        )
+                    if hasher is not None:
+                        hasher.update(chunk)
+                    file.write(chunk)
+                file.flush()
+            if hasher is not None and hasher.hexdigest() != digest:
+                raise PerkeepError(
+                    "open file",
+                    f"content does not match {content_ref}",
+                )
+            os.chmod(file.name, 0o400)
+            file.seek(0)
+            return file
+        except OSError as error:
+            if file is not None:
+                file.close()
+                os.unlink(file.name)
+            raise PerkeepError("open file", str(error)) from error
+        except BaseException:
+            if file is not None:
+                file.close()
+                os.unlink(file.name)
+            raise
 
     def create_permanode(self) -> str:
         """Create a signed permanode and return its ref."""
@@ -348,26 +406,17 @@ class PerkeepClient:
             raise PerkeepError(operation, "response is not a JSON object", path=path)
         return value
 
-    def _request(
+    def _open_response(
         self,
         operation: str,
         path: str,
         data: bytes | None = None,
         headers: dict[str, str] | None = None,
-        max_bytes: int | None = None,
-    ) -> bytes:
+    ):
         request = Request(self._origin + path, data=data, headers=headers or {})
         request.add_unredirected_header("Authorization", self._authorization)
         try:
-            with urlopen(request, timeout=self._timeout) as response:
-                if max_bytes is None:
-                    return response.read()
-                length = response.headers.get("Content-Length", "")
-                declared = int(length) if length.isascii() and length.isdigit() else 0
-                body = b"" if declared > max_bytes else response.read(max_bytes + 1)
-                if declared > max_bytes or len(body) > max_bytes:
-                    raise ResponseTooLarge(f"{path} is larger than {max_bytes} bytes")
-                return body
+            return urlopen(request, timeout=self._timeout)
         except HTTPError as error:
             raise PerkeepError(
                 operation,
@@ -377,5 +426,26 @@ class PerkeepClient:
             ) from error
         except URLError as error:
             raise PerkeepError(operation, str(error.reason), path=path) from error
+        except OSError as error:
+            raise PerkeepError(operation, str(error), path=path) from error
+
+    def _request(
+        self,
+        operation: str,
+        path: str,
+        data: bytes | None = None,
+        headers: dict[str, str] | None = None,
+        max_bytes: int | None = None,
+    ) -> bytes:
+        try:
+            with self._open_response(operation, path, data, headers) as response:
+                if max_bytes is None:
+                    return response.read()
+                length = response.headers.get("Content-Length", "")
+                declared = int(length) if length.isascii() and length.isdigit() else 0
+                body = b"" if declared > max_bytes else response.read(max_bytes + 1)
+                if declared > max_bytes or len(body) > max_bytes:
+                    raise ResponseTooLarge(f"{path} is larger than {max_bytes} bytes")
+                return body
         except OSError as error:
             raise PerkeepError(operation, str(error), path=path) from error

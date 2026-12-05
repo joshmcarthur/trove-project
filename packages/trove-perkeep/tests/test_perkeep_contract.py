@@ -826,9 +826,23 @@ def test_fetch_file_is_bounded_through_the_download_helper(client):
     data = secrets.token_bytes(2048)
     captured = client.capture(data, file_name="bounded.bin")
 
-    assert client.fetch_file(captured.file_ref, len(data)) == data
+    file = client.open_file(
+        captured.file_ref,
+        captured.content_ref,
+        max_bytes=len(data),
+    )
+    try:
+        assert file.read() == data
+    finally:
+        name = file.name
+        file.close()
+        Path(name).unlink()
     with pytest.raises(ResponseTooLarge):
-        client.fetch_file(captured.file_ref, len(data) - 1)
+        client.open_file(
+            captured.file_ref,
+            captured.content_ref,
+            max_bytes=len(data) - 1,
+        )
 
 
 def _settle_flow(client, ref, policy_name, version, model=None):

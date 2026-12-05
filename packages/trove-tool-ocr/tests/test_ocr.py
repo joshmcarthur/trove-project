@@ -1,11 +1,20 @@
 from io import BytesIO
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 from PIL import Image
 from trove_perkeep import ToolInput, ToolOutput
 from trove_tool_ocr import OCR, OCRResult, Options
 from trove_tool_ocr.ocr import ocr
+
+
+def _input(content, mime_type="image/png"):
+    record = SimpleNamespace(mime_type=mime_type)
+    with NamedTemporaryFile(suffix=".bin", delete=False) as file:
+        file.write(content)
+        path = Path(file.name)
+    return ToolInput(record, Options(), path)
 
 
 def test_ocr_declares_bounded_options_and_entry_point():
@@ -22,8 +31,6 @@ def test_ocr_declares_bounded_options_and_entry_point():
 
 def test_ocr_runs_over_an_image(monkeypatch, tmp_path):
     image = Image.new("RGB", (20, 10), "white")
-    record = SimpleNamespace(mime_type="image/png")
-
     monkeypatch.setattr("trove_tool_ocr.ocr._open_image", lambda content: image)
     monkeypatch.setattr(
         "trove_tool_ocr.ocr.pytesseract.image_to_data",
@@ -53,7 +60,7 @@ def test_ocr_runs_over_an_image(monkeypatch, tmp_path):
         ),
     )
 
-    output = ocr(ToolInput(record, Options(), b"png"))
+    output = ocr(_input(b"png"))
     assert isinstance(output, ToolOutput)
     result = OCRResult.model_validate(output.result)
 
@@ -70,7 +77,7 @@ def test_ocr_runs_over_an_image(monkeypatch, tmp_path):
         ("annotatedImage", "image/png"),
     ]
     assert output.blobs[0].data == b"Hello"
-    repeated = ocr(ToolInput(record, Options(), b"png"))
+    repeated = ocr(_input(b"png"))
     assert repeated.blobs[1].data == output.blobs[1].data
     with Image.open(BytesIO(output.blobs[1].data)) as annotated:
         assert annotated.format == "PNG"
@@ -83,8 +90,6 @@ def test_ocr_publishes_one_annotated_image_per_pdf_page(monkeypatch, tmp_path):
         Image.new("RGB", (20, 10), "white"),
         Image.new("RGB", (20, 10), "white"),
     ]
-    record = SimpleNamespace(mime_type="application/pdf")
-
     monkeypatch.setattr("trove_tool_ocr.ocr._pdf_images", lambda content: pages)
     monkeypatch.setattr(
         "trove_tool_ocr.ocr.pytesseract.image_to_data",
@@ -110,7 +115,7 @@ def test_ocr_publishes_one_annotated_image_per_pdf_page(monkeypatch, tmp_path):
         ),
     )
 
-    output = ocr(ToolInput(record, Options(), b"pdf"))
+    output = ocr(_input(b"pdf", "application/pdf"))
 
     assert [(blob.name, blob.mime_type) for blob in output.blobs] == [
         ("ocrText", "text/plain"),
@@ -121,10 +126,8 @@ def test_ocr_publishes_one_annotated_image_per_pdf_page(monkeypatch, tmp_path):
 
 
 def test_ocr_rejects_unsupported_mime():
-    record = SimpleNamespace(mime_type="application/octet-stream")
-
     try:
-        ocr(ToolInput(record, Options(), b"unknown"))
+        ocr(_input(b"unknown", "application/octet-stream"))
     except ValueError as error:
         assert "unsupported OCR MIME type" in str(error)
     else:

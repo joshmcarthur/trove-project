@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+from tempfile import NamedTemporaryFile
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -366,6 +367,21 @@ class ContentClient:
         if self.error is not None:
             raise self.error
         return self.content
+
+    def open_file(self, ref, content_ref, *, max_bytes):
+        self.calls.append((ref, max_bytes))
+        if self.error is not None:
+            raise self.error
+        actual_ref = "sha224-" + hashlib.sha224(self.content).hexdigest()
+        if actual_ref != content_ref:
+            from trove_perkeep import PerkeepError
+
+            raise PerkeepError("open file", "content does not match")
+        file = NamedTemporaryFile(prefix="trove-test-", delete=False)
+        file.write(self.content)
+        file.flush()
+        file.seek(0)
+        return file
 
 
 def _content_record(content, mime_type, *, file_name="capture.bin"):
