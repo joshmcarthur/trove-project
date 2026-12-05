@@ -123,6 +123,16 @@ def test_discovery_roots_must_be_origin_relative(perkeep, overrides):
 FILE = "sha224-" + "b" * 56
 
 
+def test_fetch_blob_supports_a_byte_limit(perkeep):
+    perkeep.routes[f"/bs/camli/{FILE}"] = (200, b"123456")
+
+    client = perkeep.client()
+    assert client.fetch_blob(FILE) == b"123456"
+    assert client.fetch_blob(FILE, 6) == b"123456"
+    with pytest.raises(ResponseTooLarge, match="larger than 5 bytes"):
+        client.fetch_blob(FILE, 5)
+
+
 def test_fetch_file_uses_the_discovered_download_helper(perkeep):
     perkeep.routes["/?camli.mode=config"] = (
         200,

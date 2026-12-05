@@ -186,9 +186,11 @@ class PerkeepClient:
             attrs=attrs,
         )
 
-    def fetch_blob(self, ref: str) -> bytes:
+    def fetch_blob(self, ref: str, max_bytes: int | None = None) -> bytes:
         return self._request(
-            "fetch blob", self._blob_root + "camli/" + _require_ref(ref)
+            "fetch blob",
+            self._blob_root + "camli/" + _require_ref(ref),
+            max_bytes=max_bytes,
         )
 
     def fetch_file(self, file_ref: str, max_bytes: int) -> bytes:

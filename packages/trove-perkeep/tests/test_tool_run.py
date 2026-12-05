@@ -53,6 +53,15 @@ class Client:
             raise self.content
         return self.content
 
+    def fetch_blob(self, ref, max_bytes):
+        self.calls.append(("fetch_blob", ref, max_bytes))
+        data = self.blobs[ref]
+        if isinstance(data, Exception):
+            raise data
+        if len(data) > max_bytes:
+            raise ResponseTooLarge("too big")
+        return data
+
     def upload_blob(self, data):
         ref = "sha224-" + hashlib.sha224(data).hexdigest()
         self.blobs[ref] = data
@@ -315,7 +324,173 @@ def test_retry_reuses_the_claimed_output_ref():
     (again,) = _run(retry, _tool())[2]
 
     assert (again.status, again.output_ref) == ("reused", written.output_ref)
-    assert not [call for call in retry.calls if call[0] == "add_attribute"]
+    assert retry.calls == [
+        ("fetch_file", FILE_REF, tool_run.MAX_CONTENT_BYTES),
+        ("fetch_blob", written.output_ref, tool_run.MAX_OUTPUT_BYTES),
+    ]
+
+
+def test_retry_after_perkeep_error_reuses_nondeterministic_output():
+    calls = []
+
+    def nondeterministic(tool_input):
+        calls.append(1)
+        return {"answer": len(calls)}
+
+    client = Client()
+    add_attribute = client.add_attribute
+
+    def fail_second(permanode, attribute, value):
+        if attribute == "trove-output-second":
+            raise PerkeepError("claim", "unavailable")
+        add_attribute(permanode, attribute, value)
+        client.attrs.setdefault(attribute, []).append(value)
+
+    client.add_attribute = fail_second
+    with pytest.raises(PerkeepError):
+        _run(client, _tool(run=nondeterministic), _tool("second"))
+
+    (claimed,) = client.attrs["trove-output-count"]
+    client.add_attribute = add_attribute
+    client.calls.clear()
+    _, _, (first, second) = _run(client, _tool(run=nondeterministic), _tool("second"))
+
+    assert (first.status, first.output_ref) == ("reused", claimed)
+    assert second.status == "written"
+    assert len(calls) == 1
+    assert not any(
+        call[0] == "add_attribute" and call[2] == "trove-output-count"
+        for call in client.calls
+    )
+
+
+def test_reused_output_is_available_to_later_tools():
+    client = Client()
+    first = _tool("first", lambda _: {"value": "original"})
+    (written,) = _run(client, first)[2]
+    client.attrs["trove-output-first"] = [written.output_ref]
+    first = _tool("first", lambda _: pytest.fail("first tool ran"))
+    later = _tool("later", lambda data: {"value": data.outputs["first"]["value"]})
+
+    _, _, (reused, downstream) = _run(client, first, later)
+
+    assert (reused.status, reused.output_ref) == ("reused", written.output_ref)
+    envelope = json.loads(client.blobs[downstream.output_ref])
+    assert envelope["result"] == {"value": "original"}
+    assert envelope["outputs"] == {"first": written.output_ref}
+
+
+def test_changed_prior_output_invalidates_downstream_reuse():
+    client = Client()
+    first = _tool("first", lambda _: {"value": "original"})
+    later_calls = []
+    later = _tool(
+        "later",
+        lambda data: later_calls.append(data.outputs["first"]) or {},
+    )
+    _, _, (old_first, old_later) = _run(client, first, later)
+    client.attrs["trove-output-first"] = [old_first.output_ref]
+    client.attrs["trove-output-later"] = [old_later.output_ref]
+    first = Tool("first", "2", "Count bytes.", Options, lambda _: {"value": "new"})
+
+    _, _, (new_first, new_later) = _run(client, first, later)
+
+    assert new_first.status == new_later.status == "written"
+    assert later_calls == [{"value": "original"}, {"value": "new"}]
+    assert json.loads(client.blobs[new_later.output_ref])["outputs"] == {
+        "first": new_first.output_ref
+    }
+
+
+def test_reused_chain_reuses_downstream_output():
+    client = Client()
+    first = _tool("first", lambda _: {"value": "original"})
+    later = _tool("later", lambda data: data.outputs["first"])
+    _, _, (first_run, later_run) = _run(client, first, later)
+    client.attrs["trove-output-first"] = [first_run.output_ref]
+    client.attrs["trove-output-later"] = [later_run.output_ref]
+
+    def forbidden(_):
+        pytest.fail("tool ran")
+
+    _, _, runs = _run(client, _tool("first", forbidden), _tool("later", forbidden))
+
+    assert [(run.status, run.output_ref) for run in runs] == [
+        ("reused", first_run.output_ref),
+        ("reused", later_run.output_ref),
+    ]
+
+
+@pytest.mark.parametrize("change", ["options", "version", "fingerprint", "dependency"])
+def test_changed_identity_runs_the_tool(change, monkeypatch):
+    from trove_perkeep import decision
+
+    versions = {"Example": "1"}
+    monkeypatch.setattr(decision, "version", lambda name: versions[name])
+    calls = []
+    tool = _tool(
+        run=lambda tool_input: calls.append(1) or {"call": len(calls)},
+        dependencies=("Example",),
+    )
+    client = Client()
+    (first,) = _run(client, tool)[2]
+    client.attrs["trove-output-count"] = [first.output_ref]
+    options = None
+    if change == "options":
+        options = {"shout": True}
+    elif change == "version":
+        tool = Tool(
+            "count", "2", "Count bytes.", Options, tool.run, dependencies=("Example",)
+        )
+    elif change == "fingerprint":
+        client.attrs["title"] = ["edited"]
+    else:
+        versions["Example"] = "2"
+
+    (second,) = _run(client, tool, options=options)[2]
+
+    assert second.status == "written"
+    assert second.output_ref != first.output_ref
+    assert len(calls) == 2
+
+
+def test_claim_lookup_skips_invalid_envelopes_and_finds_later_match():
+    client = Client()
+    (first,) = _run(client, _tool())[2]
+    malformed, oversized, wrong_tool = (_ref(b"bad"), _ref(b"large"), _ref(b"other"))
+    client.blobs[malformed] = b"not json"
+    client.blobs[oversized] = b"x" * (tool_run.MAX_OUTPUT_BYTES + 1)
+    envelope = json.loads(client.blobs[first.output_ref])
+    envelope["tool"] = "other"
+    client.blobs[wrong_tool] = json.dumps(envelope).encode()
+    client.attrs["trove-output-count"] = [
+        "invalid/ref",
+        malformed,
+        oversized,
+        wrong_tool,
+        first.output_ref,
+    ]
+    client.calls.clear()
+
+    (again,) = _run(client, _tool(run=lambda _: pytest.fail("tool ran")))[2]
+
+    assert (again.status, again.output_ref) == ("reused", first.output_ref)
+    assert [call[1] for call in client.calls if call[0] == "fetch_blob"] == [
+        malformed,
+        oversized,
+        wrong_tool,
+        first.output_ref,
+    ]
+
+
+def test_claim_lookup_propagates_perkeep_errors():
+    client = Client({"trove-output-count": [_ref(b"missing")]})
+    client.blobs[_ref(b"missing")] = PerkeepError("fetch blob", "unavailable")
+
+    with pytest.raises(PerkeepError, match="unavailable"):
+        _run(client, _tool(run=lambda _: pytest.fail("tool ran")))
+
+    assert [call[0] for call in client.calls] == ["fetch_file", "fetch_blob"]
 
 
 def test_changed_input_writes_a_new_output_ref_and_claim():
@@ -325,6 +500,7 @@ def test_changed_input_writes_a_new_output_ref_and_claim():
         {"trove-output-count": [written.output_ref], "title": ["edited"]},
         content=first.content,
     )
+    changed.blobs = dict(first.blobs)
 
     (again,) = _run(changed, _tool())[2]
 

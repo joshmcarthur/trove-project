@@ -15,7 +15,7 @@ from .decision import (
     ToolOutput,
     dependency_versions,
 )
-from .perkeep_client import PerkeepClient, ResponseTooLarge, verify_content
+from .perkeep_client import PerkeepClient, ResponseTooLarge, is_blob_ref, verify_content
 from .perkeep_error import _DETAIL_LIMIT
 from .record_context import RecordContext
 
@@ -31,8 +31,8 @@ Status = Literal["written", "reused", "failed", "timeout", "deferred"]
 class ToolRun:
     """The outcome of one chosen tool.
 
-    ``written`` published a new output claim. ``reused`` found the same output
-    ref already claimed on the record. ``failed`` and ``timeout`` wrote
+    ``written`` published a new output claim. ``reused`` found a matching output
+    already claimed on the record. ``failed`` and ``timeout`` wrote
     nothing and are permanent for this input and tool version; ``error`` says
     why. ``deferred`` wrote nothing and is not permanent: the tool never
     started because earlier tools are still overrunning. Terminal state belongs
@@ -67,13 +67,13 @@ def run_tools(
     """Run each tool a decision chose, in the policy's order.
 
     A no-op decision makes no client call. For each tool the output blob is
-    uploaded first, then ``trove-output-<tool>`` is added to the record. The
-    blob is deterministic, so a retry yields the same ref: Perkeep dedupes the
-    blob, and a ref already claimed on ``record`` is not claimed again. The
-    tool still runs on a retry. A tool failure or timeout is returned and does
-    not stop the other tools. Perkeep errors propagate, and a caller that
-    sees one retries; tools that already wrote are then reused. Record content
-    is read once per call, even on a retry, within ``MAX_CONTENT_BYTES``, and
+    uploaded first, then ``trove-output-<tool>`` is added to the record. A
+    claimed envelope matching the tool, version, fingerprint, options,
+    dependency versions and prior outputs is reused before the tool runs.
+    A tool failure or timeout is
+    returned and does not stop the other tools. Perkeep errors propagate, and
+    a caller that sees one retries; tools that already wrote are then reused.
+    Record content is read once per call, within ``MAX_CONTENT_BYTES``, and
     must hash to the record's ``wholeRef`` so a cut-off download is never
     published. ``record`` must be freshly loaded, and callers must not run one
     record concurrently, or an equal claim can be added twice.
@@ -102,6 +102,16 @@ def run_tools(
         try:
             if tool.requires_content and content_failure is not None:
                 raise content_failure
+            published, dependencies = _identity(tool, options)
+            match = _claimed_output(
+                client, record, tool, fingerprint, published, dependencies, output_refs
+            )
+            if match is not None:
+                ref, result = match
+                runs.append(ToolRun(tool, options, "reused", fingerprint, ref))
+                outputs[tool.name] = result
+                output_refs[tool.name] = ref
+                continue
             envelope, result = _envelope(
                 client,
                 tool,
@@ -109,6 +119,8 @@ def run_tools(
                 record,
                 fingerprint,
                 content,
+                published,
+                dependencies,
                 outputs,
                 output_refs,
             )
@@ -128,19 +140,7 @@ def run_tools(
     return tuple(runs)
 
 
-def _envelope(
-    client: PerkeepClient,
-    tool: Tool,
-    options: BaseModel,
-    record: RecordContext,
-    fingerprint: str,
-    content: bytes | None,
-    outputs: Mapping[str, object],
-    output_refs: Mapping[str, str],
-) -> tuple[bytes, object]:
-    """Run the tool and return its canonical output bytes."""
-    # Serialise options first, so a tool that mutates them cannot change the
-    # output identity.
+def _identity(tool: Tool, options: BaseModel) -> tuple[dict, dict]:
     try:
         published = options.model_dump(mode="json")
     except ValueError as error:
@@ -152,6 +152,54 @@ def _envelope(
             "failed",
             f"tool {tool.name} dependency {error.name} is not installed",
         ) from error
+    return published, dependencies
+
+
+def _claimed_output(
+    client: PerkeepClient,
+    record: RecordContext,
+    tool: Tool,
+    fingerprint: str,
+    published: dict,
+    dependencies: dict,
+    output_refs: Mapping[str, str],
+) -> tuple[str, object] | None:
+    for ref in record.attributes.get(f"trove-output-{tool.name}", ()):
+        if not is_blob_ref(ref):
+            continue
+        try:
+            data = client.fetch_blob(ref, MAX_OUTPUT_BYTES)
+            envelope = json.loads(data)
+            if (
+                isinstance(envelope, dict)
+                and envelope.get("tool") == tool.name
+                and envelope.get("toolVersion") == tool.version
+                and envelope.get("inputFingerprint") == fingerprint
+                and "result" in envelope
+                and json.dumps(envelope.get("options"), sort_keys=True, allow_nan=False)
+                == json.dumps(published, sort_keys=True, allow_nan=False)
+                and envelope.get("dependencies", {}) == dependencies
+                and envelope.get("outputs", {}) == output_refs
+            ):
+                return ref, envelope["result"]
+        except (ResponseTooLarge, ValueError, UnicodeDecodeError, RecursionError):
+            continue
+    return None
+
+
+def _envelope(
+    client: PerkeepClient,
+    tool: Tool,
+    options: BaseModel,
+    record: RecordContext,
+    fingerprint: str,
+    content: bytes | None,
+    published: dict,
+    dependencies: dict,
+    outputs: Mapping[str, object],
+    output_refs: Mapping[str, str],
+) -> tuple[bytes, object]:
+    """Run the tool and return its canonical output bytes."""
     result = _execute(tool, ToolInput(record, options, content, deepcopy(outputs)))
     blob_refs: dict[str, object] = {}
     if isinstance(result, ToolOutput):
