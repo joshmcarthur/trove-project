@@ -3,20 +3,16 @@
 import base64
 import json
 import os
-import subprocess
-import tempfile
-from io import BytesIO
 from pathlib import Path
 from typing import Annotated
 
-import pillow_heif
-from PIL import Image, ImageOps
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 from trove_perkeep import (
     ImagePart,
     TextPart,
     Tool,
     ToolInput,
+    VideoPart,
 )
 from trove_provider_openrouter import (
     OpenRouterClient,
@@ -25,8 +21,6 @@ from trove_provider_openrouter import (
     responses_content,
     usage_cost,
 )
-
-pillow_heif.register_heif_opener()
 
 IMAGE_MIME_TYPES = {
     "image/jpeg",
@@ -43,30 +37,14 @@ VIDEO_MIME_TYPES = {
     "video/mpeg",
     "video/x-matroska",
 }
-MAX_PIXELS = 64_000_000
-MAX_IMAGE_SOURCE_BYTES = 16 * 1024 * 1024
-MAX_ENCODED_BYTES = 8 * 1024 * 1024
-LONGEST_EDGE = 2048
 MAX_TEXT_CHARS = 4096
 MAX_LIST_ITEMS = 64
-FFMPEG_TIMEOUT = 15.0
 PROVIDER_TIMEOUT = 40.0
 API_BASE = "https://openrouter.ai/api/v1"
-MAX_VIDEO_DURATION_SECONDS = 24 * 60 * 60
 
 
 class Options(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, populate_by_name=True)
-
-    max_frames: Annotated[
-        int,
-        Field(
-            ge=1,
-            le=8,
-            validation_alias=AliasChoices("max_frames", "maxFrames"),
-            serialization_alias="maxFrames",
-        ),
-    ] = 4
 
 
 class DescribeFields(BaseModel):
@@ -109,10 +87,11 @@ def describe(tool_input: ToolInput) -> object:
     if content_path is None:
         raise ValueError("describe requires file content")
 
+    encoded = base64.b64encode(content_path.read_bytes()).decode("ascii")
     if mime_type in IMAGE_MIME_TYPES:
-        media = [_prepare_image(content_path)]
+        media = ImagePart(mime_type=mime_type, data=encoded)
     elif mime_type in VIDEO_MIME_TYPES:
-        media = _prepare_video(content_path, tool_input.options.max_frames)
+        media = VideoPart(mime_type=mime_type, data=encoded)
     else:
         raise ValueError(f"unsupported describe MIME type {mime_type!r}")
 
@@ -125,13 +104,7 @@ def describe(tool_input: ToolInput) -> object:
     )
     media_parts = [
         TextPart(text=prompt),
-        *[
-            ImagePart(
-                mime_type="image/jpeg",
-                data=_encode_media(image),
-            )
-            for image in media
-        ],
+        media,
     ]
     response = OpenRouterClient(
         api_key,
@@ -190,135 +163,6 @@ def _api_key() -> str:
     return value
 
 
-def _prepare_image(content: Path) -> Image.Image:
-    if content.stat().st_size > MAX_IMAGE_SOURCE_BYTES:
-        raise ValueError(f"image source exceeds {MAX_IMAGE_SOURCE_BYTES} bytes")
-    with content.open("rb") as source:
-        with Image.open(
-            source, formats=["JPEG", "PNG", "GIF", "WEBP", "HEIF"]
-        ) as image:
-            width, height = image.size
-            if width * height > MAX_PIXELS:
-                raise ValueError(
-                    f"image has {width * height} pixels, over the {MAX_PIXELS} limit"
-                )
-            image = ImageOps.exif_transpose(image)
-            rgba = image.convert("RGBA")
-            white = Image.new("RGBA", rgba.size, "white")
-            image = Image.alpha_composite(white, rgba)
-            return _scale(image)
-
-
-def _prepare_video(video_path: Path, max_frames: int) -> list[Image.Image]:
-    duration = _video_duration(video_path)
-    if duration is None:
-        raise ValueError("video duration could not be determined")
-    if duration > MAX_VIDEO_DURATION_SECONDS:
-        raise ValueError(f"video duration exceeds {MAX_VIDEO_DURATION_SECONDS} seconds")
-    with tempfile.TemporaryDirectory() as temp:
-        directory = Path(temp)
-        for index in range(max_frames):
-            timestamp = duration * (index + 1) / (max_frames + 1)
-            output = directory / f"frame-{index + 1:02d}.jpg"
-            try:
-                subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-v",
-                        "error",
-                        "-ss",
-                        f"{timestamp:.6f}",
-                        "-i",
-                        str(video_path),
-                        "-frames:v",
-                        "1",
-                        "-vf",
-                        f"scale='min({LONGEST_EDGE},iw)':-2",
-                        "-f",
-                        "image2",
-                        str(output),
-                    ],
-                    capture_output=True,
-                    timeout=FFMPEG_TIMEOUT,
-                    check=True,
-                )
-            except FileNotFoundError as error:
-                raise ValueError("ffmpeg is not installed") from error
-            except subprocess.TimeoutExpired as error:
-                raise ValueError(
-                    "ffmpeg frame extraction exceeded its timeout"
-                ) from error
-            except subprocess.CalledProcessError as error:
-                detail = _stderr_text(error.stderr)
-                if detail:
-                    detail = detail[:2048]
-                    raise ValueError(
-                        f"ffmpeg could not extract video frames: {detail}"
-                    ) from error
-                raise ValueError("ffmpeg could not extract video frames") from error
-        frames = []
-        for path in sorted(directory.glob("frame-*.jpg")):
-            frames.append(_prepare_image(path))
-        if not frames:
-            raise ValueError("ffmpeg did not return a video frame")
-        return frames
-
-
-def _stderr_text(stderr: bytes) -> str:
-    return stderr.decode("utf-8", "replace").strip()
-
-
-def _video_duration(video_path: Path) -> float | None:
-    try:
-        completed = subprocess.run(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "json",
-                str(video_path),
-            ],
-            capture_output=True,
-            timeout=FFMPEG_TIMEOUT,
-            check=False,
-        )
-    except FileNotFoundError as error:
-        raise ValueError("ffprobe is not installed") from error
-    except subprocess.TimeoutExpired as error:
-        raise ValueError("ffprobe duration check exceeded its timeout") from error
-    if completed.returncode != 0:
-        detail = _stderr_text(completed.stderr)
-        if detail:
-            raise ValueError(
-                f"ffprobe could not determine video duration: {detail[:2048]}"
-            )
-        raise ValueError("ffprobe could not determine video duration")
-    try:
-        value = json.loads(completed.stdout).get("format", {}).get("duration")
-        duration = float(value)
-    except (AttributeError, TypeError, ValueError, json.JSONDecodeError):
-        return None
-    return duration if duration > 0 else None
-
-
-def _scale(image: Image.Image) -> Image.Image:
-    if max(image.size) > LONGEST_EDGE:
-        image.thumbnail((LONGEST_EDGE, LONGEST_EDGE), Image.Resampling.BOX)
-    return image.convert("RGB")
-
-
-def _encode_media(image: Image.Image) -> str:
-    output = BytesIO()
-    image.save(output, format="JPEG", quality=85, optimize=True)
-    data = output.getvalue()
-    if len(data) > MAX_ENCODED_BYTES:
-        raise ValueError(f"encoded describe media exceeds {MAX_ENCODED_BYTES} bytes")
-    return base64.b64encode(data).decode("ascii")
-
-
 DESCRIBE = Tool(
     name="describe",
     version="1",
@@ -329,5 +173,5 @@ DESCRIBE = Tool(
     ),
     options=Options,
     run=describe,
-    dependencies=("Pillow", "pillow-heif", "trove-provider-openrouter"),
+    dependencies=("trove-provider-openrouter",),
 )

@@ -2,13 +2,6 @@ ARG TROVE_CORE_IMAGE=trove-core:local
 FROM ${TROVE_CORE_IMAGE}
 
 USER root
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
-    && dpkg-query -W -f='${Package}=${Version}\n' \
-        ffmpeg libavcodec60 libavformat60 libavutil58 2>/dev/null \
-        > /etc/trove-ffmpeg-packages.txt \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 RUN uv sync --frozen --no-dev --package trove-tool-describe
 

@@ -116,6 +116,8 @@ supported multi-modal model to enable describe.
 The Compose deployment defaults each describe credential variable to the
 matching decision credential variable. When both describe variables resolve,
 `TROVE_DESCRIBE_API_KEY` takes precedence.
+Describe sends the original HEIC, image, or video file directly to the
+configured vision model. It does not require Pillow or ffmpeg preprocessing.
 The describe tool image is built with:
 
 ```bash

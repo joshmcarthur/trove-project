@@ -1,13 +1,9 @@
 import hashlib
 import json
-import shutil
-import subprocess
-from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
 from trove_perkeep import (
     Decision,
     RecordContext,
@@ -26,9 +22,7 @@ HEIC = Path(__file__).resolve().parents[3] / "tests/fixtures/tiny.heic"
 
 
 def _png() -> bytes:
-    output = BytesIO()
-    Image.new("RGB", (20, 10), "blue").save(output, "PNG")
-    return output.getvalue()
+    return b"fixture-png"
 
 
 def _response(text=None, model="google/test-vision"):
@@ -72,11 +66,7 @@ def test_declares_entry_point_and_bounded_options():
     assert DESCRIBE.name == "describe"
     assert DESCRIBE.version == "1"
     assert DESCRIBE.options is Options
-    assert Options(maxFrames=3).max_frames == 3
-    with pytest.raises(ValueError):
-        Options(max_frames=9)
-    with pytest.raises(ValueError):
-        Options(max_frames=0)
+    assert Options() == Options()
     with pytest.raises(ValueError):
         Options(unknown=True)
 
@@ -142,43 +132,7 @@ def test_heic_fixture_is_sent_as_an_image(monkeypatch, tmp_path):
     assert '"type": "input_image"' in json.dumps(calls[0][1])
 
 
-def test_transparent_png_is_composited_onto_white(tmp_path):
-    from trove_tool_describe.describe import _prepare_image
-
-    source = tmp_path / "transparent.png"
-    transparent = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
-    transparent.save(source)
-
-    result = _prepare_image(source)
-
-    assert result.getpixel((5, 5)) == (255, 255, 255)
-
-
-@pytest.mark.skipif(
-    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
-    reason="ffmpeg and ffprobe are required",
-)
-def test_video_fixture_is_sampled(monkeypatch, tmp_path):
-    clip = tmp_path / "clip.mp4"
-    try:
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-v",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=c=blue:size=32x32:duration=1",
-                "-c:v",
-                "libx264",
-                str(clip),
-            ],
-            check=True,
-        )
-    except subprocess.CalledProcessError:
-        pytest.skip("ffmpeg cannot encode the test clip")
-
+def test_video_fixture_is_sent_natively(monkeypatch, tmp_path):
     calls = []
 
     def post(self, path, value):
@@ -192,15 +146,14 @@ def test_video_fixture_is_sampled(monkeypatch, tmp_path):
     describe(
         _input(
             tmp_path,
-            clip.read_bytes(),
+            b"fixture-mp4",
             "video/mp4",
-            Options(max_frames=3),
+            Options(),
         )
     )
 
     request = json.dumps(calls[0][1])
-    assert request.count('"type": "input_image"') <= 3
-    assert '"type": "input_image"' in request
+    assert '"type": "input_video"' in request
 
 
 def test_one_element_array_is_unwrapped(monkeypatch, tmp_path):
@@ -255,38 +208,6 @@ def test_output_limit_and_unsupported_mime(monkeypatch, tmp_path):
         describe(_input(tmp_path, _png()))
     with pytest.raises(ValueError, match="unsupported describe MIME"):
         describe(_input(tmp_path, _png(), "application/pdf"))
-
-
-def test_image_source_over_limit_is_rejected_before_provider(monkeypatch, tmp_path):
-    monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
-    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
-    with pytest.raises(ValueError, match="image source exceeds"):
-        describe(_input(tmp_path, b"x" * (16 * 1024 * 1024 + 1)))
-
-
-def test_ffmpeg_failure_is_explicit(monkeypatch, tmp_path):
-    monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
-    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
-    monkeypatch.setattr(
-        "trove_tool_describe.describe._video_duration",
-        lambda path: 1.0,
-    )
-
-    def fail(*args, **kwargs):
-        raise subprocess.CalledProcessError(1, "ffmpeg", stderr=b"")
-
-    monkeypatch.setattr(
-        "trove_tool_describe.describe.subprocess.run",
-        fail,
-    )
-    with pytest.raises(ValueError, match="could not extract video frames"):
-        describe(
-            _input(
-                tmp_path,
-                b"not a video",
-                "video/mp4",
-            )
-        )
 
 
 def test_api_key_takes_precedence_over_key_file(monkeypatch, tmp_path):

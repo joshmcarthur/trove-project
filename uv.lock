@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-04T07:32:51.250898Z"
+exclude-newer = "2026-12-04T09:10:32.425523Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
@@ -908,8 +908,6 @@ name = "trove-tool-describe"
 version = "0.1.0"
 source = { editable = "packages/trove-tool-describe" }
 dependencies = [
-    { name = "pillow" },
-    { name = "pillow-heif" },
     { name = "trove-perkeep" },
     { name = "trove-provider-openrouter" },
 ]
@@ -921,8 +919,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "pillow", specifier = "==13.0.0" },
-    { name = "pillow-heif", specifier = "==1.9.0" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
     { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
 ]
