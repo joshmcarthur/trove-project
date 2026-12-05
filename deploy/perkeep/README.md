@@ -106,6 +106,21 @@ TROVE_DECISION_OPTIONS='{"mode":"decisions","threshold":0.5}'
 
 Keep API keys outside source control and mounted read-only. Use the provider
 package's documented options for its API base, mode, timeout, and routing.
+
+The `describe@1` tool uses the same `TROVE_DECISION_API_KEY` or
+`TROVE_DECISION_API_KEY_FILE` credential. `TROVE_DESCRIBE_MODEL` defaults to
+`qwen/qwen3.8-omni-flash`, a low-cost multi-modal model with video support.
+Set it to another supported model when needed. The describe tool image is built with:
+
+```bash
+docker build \
+  --build-arg TROVE_CORE_IMAGE=trove-core:local \
+  -f deploy/tool-images/Dockerfile.describe \
+  -t trove-describe:local .
+```
+
+Changing the describe model does not invalidate older claims. Bump the tool
+version before changing the model or prompt when re-description is required.
 The provider is opt-in, and provider-private record content can be sent when
 the runtime is configured with a provider and credentials.
 

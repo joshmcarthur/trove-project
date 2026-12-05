@@ -8,6 +8,7 @@ dependencies = [
     "trove-perkeep",
     "trove-tool-colours",
     "trove-tool-crop",
+    "trove-tool-describe",
     "trove-tool-document",
     "trove-tool-ocr",
     "trove-tool-video",
@@ -28,6 +29,7 @@ dev = [
     "trove-tool-ocr",
     "trove-tool-colours",
     "trove-tool-crop",
+    "trove-tool-describe",
     "trove-tool-document",
     "trove-tool-video",
     "trove-tool-webpage",
@@ -41,6 +43,7 @@ trove-decision-openrouter = { workspace = true }
 trove-provider-openrouter = { workspace = true }
 trove-tool-colours = { workspace = true }
 trove-tool-crop = { workspace = true }
+trove-tool-describe = { workspace = true }
 trove-tool-document = { workspace = true }
 trove-tool-video = { workspace = true }
 trove-tool-ocr = { workspace = true }

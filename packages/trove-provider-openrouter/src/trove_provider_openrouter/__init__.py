@@ -1,6 +1,8 @@
 from .client import (
     OpenRouterClient,
     OpenRouterError,
+    chat_content,
+    chat_output_text,
     decisions_state,
     media_location,
     response_diagnostics,
@@ -12,6 +14,8 @@ from .client import (
 __all__ = [
     "OpenRouterClient",
     "OpenRouterError",
+    "chat_content",
+    "chat_output_text",
     "decisions_state",
     "media_location",
     "response_diagnostics",

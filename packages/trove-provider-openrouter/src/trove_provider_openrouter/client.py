@@ -234,6 +234,42 @@ def response_output_text(response: dict) -> str:
     return texts[0]
 
 
+def chat_content(parts) -> list[dict]:
+    content: list[dict] = []
+    for part in parts:
+        if isinstance(part, TextPart):
+            content.append({"type": "text", "text": part.text})
+        elif isinstance(part, ImagePart):
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": media_location(part)},
+                }
+            )
+        else:
+            raise AssertionError(f"unsupported chat part {part.kind!r}")
+    return content
+
+
+def chat_output_text(response: dict) -> str:
+    choices = response.get("choices")
+    if not isinstance(choices, list):
+        raise OpenRouterError("chat provider returned no choices")
+    texts = []
+    for choice in choices:
+        if not isinstance(choice, dict):
+            continue
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            texts.append(content)
+    if len(texts) != 1:
+        raise OpenRouterError("chat provider did not return exactly one text output")
+    return texts[0]
+
+
 def response_diagnostics(response: dict) -> list[str]:
     diagnostics = []
     model = response.get("model")
