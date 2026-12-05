@@ -159,7 +159,10 @@ def describe(tool_input: ToolInput) -> object:
     )
     text = response_output_text(response)
     try:
-        fields = DescribeFields.model_validate(json.loads(text))
+        parsed = json.loads(text)
+        if isinstance(parsed, list) and len(parsed) == 1:
+            parsed = parsed[0]
+        fields = DescribeFields.model_validate(parsed)
         result = DescribeResult(
             **fields.model_dump(mode="json"),
             provider="openrouter",

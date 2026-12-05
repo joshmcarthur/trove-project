@@ -203,6 +203,34 @@ def test_video_fixture_is_sampled(monkeypatch, tmp_path):
     assert '"type": "input_image"' in request
 
 
+def test_one_element_array_is_unwrapped(monkeypatch, tmp_path):
+    monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
+    monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
+    monkeypatch.setattr(
+        OpenRouterClient,
+        "post",
+        lambda self, path, value: _response(
+            json.dumps(
+                [
+                    {
+                        "caption": "A blue square",
+                        "setting": "A plain room",
+                        "objects": ["square"],
+                        "colours": ["blue"],
+                        "visibleText": ["Trove"],
+                        "brands": ["Fixture"],
+                        "partNumbers": ["PX-1"],
+                    }
+                ]
+            )
+        ),
+    )
+
+    result = describe(_input(tmp_path, _png()))
+
+    assert result["caption"] == "A blue square"
+
+
 def test_output_limit_and_unsupported_mime(monkeypatch, tmp_path):
     monkeypatch.setenv("TROVE_DESCRIBE_MODEL", "google/test-vision")
     monkeypatch.setenv("TROVE_DESCRIBE_API_KEY", "secret-key")
