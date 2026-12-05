@@ -1,6 +1,5 @@
 import hashlib
 import json
-from tempfile import NamedTemporaryFile
 
 import pytest
 from pydantic import BaseModel
@@ -40,17 +39,9 @@ class Client:
             return {"camliType": "permanode", "permanode": {"attr": self.attrs}}
         return {"camliType": "file", "file": {"wholeRef": WHOLE_REF}}
 
-    def fetch_file(self, ref, max_bytes):
-        self.calls.append(("fetch_file",))
-        return b"hello world"
-
-    def open_file(self, ref, content_ref):
-        self.calls.append(("open_file",))
-        file = NamedTemporaryFile(prefix="trove-test-", delete=False)
-        file.write(b"hello world")
-        file.flush()
-        file.seek(0)
-        return file
+    def download_file(self, ref, path):
+        self.calls.append(("download_file",))
+        path.write_bytes(b"hello world")
 
     def upload_blob(self, data):
         self.calls.append(("upload_blob",))
@@ -143,7 +134,7 @@ def test_no_op_decision_is_terminal_without_tool_work():
         ("trove-decision", client.attrs["trove-decision"][0]),
         ("trove-seen", "p@1"),
     ]
-    assert ("fetch_file",) not in client.calls
+    assert ("download_file",) not in client.calls
     assert _decisions(client)[0]["reason"] == "why"
 
 

@@ -5,7 +5,6 @@ import struct
 import zlib
 from io import BytesIO
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import pytest
 from PIL import Image, UnidentifiedImageError
@@ -212,15 +211,8 @@ class _Client:
             "file": {"wholeRef": whole, "mimeType": "image/png"},
         }
 
-    def fetch_file(self, ref, max_bytes):
-        return self.content
-
-    def open_file(self, ref, content_ref):
-        file = NamedTemporaryFile(prefix="trove-test-", delete=False)
-        file.write(self.content)
-        file.flush()
-        file.seek(0)
-        return file
+    def download_file(self, ref, path):
+        path.write_bytes(self.content)
 
     def fetch_blob(self, ref, max_bytes):
         return self.blobs[ref]

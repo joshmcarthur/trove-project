@@ -76,14 +76,9 @@ def video_metadata(tool_input: ToolInput) -> object:
     if options.poster_timestamp > MAX_DURATION_SECONDS:
         raise ValueError(f"poster timestamp exceeds {MAX_DURATION_SECONDS} seconds")
 
-    if tool_input.content_file is None:
+    if tool_input.content_path is None:
         raise ValueError("video record has no file content")
-    content_path = (
-        Path(tool_input.content_file)
-        if hasattr(tool_input.content_file, "__fspath__")
-        else Path(tool_input.content_file.name)
-    )
-    probe = _ffprobe(content_path)
+    probe = _ffprobe(tool_input.content_path)
     format_data = probe.get("format")
     streams = probe.get("streams")
     if not isinstance(format_data, dict) or not isinstance(streams, list):
