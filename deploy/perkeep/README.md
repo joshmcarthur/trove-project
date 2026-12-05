@@ -130,6 +130,25 @@ docker build \
 Changing the describe model does not invalidate older claims. Bump the tool
 version before changing the model or prompt when re-description is required.
 
+The `embed@1` tool uses record attributes and text from earlier tools. It
+embeds no raw media. Set `TROVE_EMBED_MODEL` to a text embedding model.
+
+The tool accepts `TROVE_EMBED_API_KEY` or `TROVE_EMBED_API_KEY_FILE`.
+Compose defaults both variables to the matching decision credential variables.
+The direct embed API key takes precedence over the embed key file.
+
+The embed tool image is built with:
+
+```bash
+docker build \
+  --build-arg TROVE_CORE_IMAGE=trove-core:local \
+  -f deploy/tool-images/Dockerfile.embed \
+  -t trove-embed:local .
+```
+
+Changing `TROVE_EMBED_MODEL` changes the options identity. `run_tools` writes
+a new envelope and vector blob instead of reusing vectors from another model.
+
 ## Health and logs
 
 ```bash

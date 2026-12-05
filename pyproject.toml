@@ -16,7 +16,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-openrouter = ["trove-decision-openrouter", "trove-tool-describe"]
+openrouter = [
+    "trove-decision-openrouter",
+    "trove-tool-describe",
+    "trove-tool-embed",
+]
 
 [dependency-groups]
 dev = [
@@ -28,6 +32,7 @@ dev = [
     "trove-tool-ocr",
     "trove-tool-colours",
     "trove-tool-crop",
+    "trove-tool-embed",
     "trove-tool-describe",
     "trove-tool-document",
     "trove-tool-video",
@@ -44,6 +49,7 @@ trove-tool-colours = { workspace = true }
 trove-tool-crop = { workspace = true }
 trove-tool-describe = { workspace = true }
 trove-tool-document = { workspace = true }
+trove-tool-embed = { workspace = true }
 trove-tool-video = { workspace = true }
 trove-tool-ocr = { workspace = true }
 trove-tool-snapshot = { workspace = true }
