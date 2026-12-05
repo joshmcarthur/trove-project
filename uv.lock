@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-04T09:10:32.425523Z"
+exclude-newer = "2026-12-04T18:23:48.472512Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
@@ -16,6 +16,7 @@ members = [
     "trove-tool-crop",
     "trove-tool-describe",
     "trove-tool-document",
+    "trove-tool-embed",
     "trove-tool-ocr",
     "trove-tool-snapshot",
     "trove-tool-video",
@@ -743,6 +744,7 @@ dependencies = [
 openrouter = [
     { name = "trove-decision-openrouter" },
     { name = "trove-tool-describe" },
+    { name = "trove-tool-embed" },
 ]
 
 [package.dev-dependencies]
@@ -756,6 +758,7 @@ dev = [
     { name = "trove-tool-crop" },
     { name = "trove-tool-describe" },
     { name = "trove-tool-document" },
+    { name = "trove-tool-embed" },
     { name = "trove-tool-ocr" },
     { name = "trove-tool-snapshot" },
     { name = "trove-tool-video" },
@@ -771,6 +774,7 @@ requires-dist = [
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
     { name = "trove-tool-describe", marker = "extra == 'openrouter'", editable = "packages/trove-tool-describe" },
     { name = "trove-tool-document", editable = "packages/trove-tool-document" },
+    { name = "trove-tool-embed", marker = "extra == 'openrouter'", editable = "packages/trove-tool-embed" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
     { name = "trove-tool-snapshot", editable = "packages/trove-tool-snapshot" },
     { name = "trove-tool-video", editable = "packages/trove-tool-video" },
@@ -789,6 +793,7 @@ dev = [
     { name = "trove-tool-crop", editable = "packages/trove-tool-crop" },
     { name = "trove-tool-describe", editable = "packages/trove-tool-describe" },
     { name = "trove-tool-document", editable = "packages/trove-tool-document" },
+    { name = "trove-tool-embed", editable = "packages/trove-tool-embed" },
     { name = "trove-tool-ocr", editable = "packages/trove-tool-ocr" },
     { name = "trove-tool-snapshot", editable = "packages/trove-tool-snapshot" },
     { name = "trove-tool-video", editable = "packages/trove-tool-video" },
@@ -944,6 +949,29 @@ dev = [
 requires-dist = [
     { name = "pypdfium2", specifier = ">=5" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
+
+[[package]]
+name = "trove-tool-embed"
+version = "0.1.0"
+source = { editable = "packages/trove-tool-embed" }
+dependencies = [
+    { name = "trove-perkeep" },
+    { name = "trove-provider-openrouter" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "trove-perkeep", editable = "packages/trove-perkeep" },
+    { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
 ]
 
 [package.metadata.requires-dev]

@@ -1,0 +1,22 @@
+[project]
+name = "trove-tool-embed"
+version = "0.1.0"
+description = "embed tool for the Trove Perkeep tool loop"
+requires-python = ">=3.13"
+dependencies = [
+    "trove-perkeep",
+    "trove-provider-openrouter",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_tool_embed"
+
+[project.entry-points."trove.tools"]
+embed = "trove_tool_embed:EMBED"
