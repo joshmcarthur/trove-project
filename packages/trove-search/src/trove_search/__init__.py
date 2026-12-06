@@ -1,0 +1,1 @@
+"""Disposable search-sidecar database."""

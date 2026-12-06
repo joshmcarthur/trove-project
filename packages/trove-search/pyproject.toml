@@ -1,0 +1,24 @@
+[project]
+name = "trove-search"
+version = "0.1.0"
+description = "Disposable SQLite embedding index for Trove Perkeep records"
+requires-python = ">=3.13"
+dependencies = [
+    "sqlite-vec>=0.1,<0.2",
+    "trove-perkeep",
+    "trove-tool-embed",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.scripts]
+trove-search = "trove_search.indexer:main"
+
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_search"
