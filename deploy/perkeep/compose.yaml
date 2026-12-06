@@ -74,6 +74,34 @@ services:
       retries: 3
     restart: unless-stopped
 
+  search:
+    image: ${TROVE_IMAGE:-ghcr.io/joshmcarthur/trove-project:latest-full}
+    command: ["trove-search", "watch"]
+    environment:
+      TROVE_PERKEEP_ORIGIN: http://proxy:8080
+      TROVE_PERKEEP_USERNAME: owner
+      TROVE_PERKEEP_PASSWORD_FILE: /var/lib/perkeep/.config/perkeep/owner-password
+      TROVE_PERKEEP_TIMEOUT: "30"
+      TROVE_EMBED_MODEL: ${TROVE_EMBED_MODEL:-}
+      TROVE_SEARCH_DB: /var/lib/trove/search.sqlite3
+      TROVE_SEARCH_INTERVAL: ${TROVE_SEARCH_INTERVAL:-300}
+      TROVE_SEARCH_WATCH_POLICY: ${TROVE_SEARCH_WATCH_POLICY:-trove-decisions@1}
+    volumes:
+      - perkeep-data:/var/lib/perkeep:ro
+      - trove-search-data:/var/lib/trove
+    networks: [private]
+    depends_on:
+      proxy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/trove-search-ready"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
+      retries: 3
+    restart: unless-stopped
+
 networks:
   private:
     internal: true
@@ -82,3 +110,4 @@ networks:
 
 volumes:
   perkeep-data:
+  trove-search-data:

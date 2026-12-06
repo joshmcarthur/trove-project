@@ -149,6 +149,27 @@ docker build \
 Changing `TROVE_EMBED_MODEL` changes the options identity. `run_tools` writes
 a new envelope and vector blob instead of reusing vectors from another model.
 
+## Search sidecar
+
+The `search` service maintains a disposable SQLite and sqlite-vec database.
+It reads embedding output envelopes and linked vector blobs from Perkeep.
+It writes only to the `trove-search-data` named volume. It does not publish an
+MCP endpoint and it does not write to Perkeep.
+
+The service uses the owner password file and the `TROVE_EMBED_MODEL` value.
+It has no internet-egress network and needs no embedding provider API key.
+
+Rebuild the database from the current Perkeep state:
+
+```bash
+docker compose -f deploy/perkeep/compose.yaml exec search \
+  trove-search rebuild
+```
+
+The database is disposable. A model or dimension change resets it on the next
+startup or rebuild. The Perkeep backup does not need to include
+`trove-search-data`.
+
 ## Health and logs
 
 ```bash
