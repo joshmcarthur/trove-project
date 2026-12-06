@@ -86,11 +86,11 @@ def test_pass_continues_after_handler_error(monkeypatch):
     first = "sha224-" + "a" * 56
     second = "sha224-" + "b" * 56
     monkeypatch.setattr(
-        "trove_search.indexer.considered_refs",
+        "trove_search.reconciliation.considered_refs",
         lambda client: iter((first, second)),
     )
     monkeypatch.setattr(
-        "trove_search.indexer.RecordContext.load",
+        "trove_search.reconciliation.RecordContext.load",
         lambda client, ref: record(ref),
     )
     conn = database()
@@ -106,11 +106,11 @@ def test_pass_continues_after_handler_error(monkeypatch):
 def test_pass_rolls_back_on_perkeep_error(monkeypatch):
     ref = "sha224-" + "a" * 56
     monkeypatch.setattr(
-        "trove_search.indexer.considered_refs",
+        "trove_search.reconciliation.considered_refs",
         lambda client: iter((ref,)),
     )
     monkeypatch.setattr(
-        "trove_search.indexer.RecordContext.load",
+        "trove_search.reconciliation.RecordContext.load",
         lambda client, loaded_ref: record(loaded_ref),
     )
 

@@ -4,6 +4,7 @@ import sqlite3
 import struct
 
 from trove_perkeep import RecordContext
+from trove_search.embed_envelope import EnvelopeStore
 from trove_search.embeddings import EmbedRecorder
 
 
@@ -102,7 +103,7 @@ class Client:
         return data
 
 
-def test_valid_envelope_indexes_one_chunk(monkeypatch):
+def test_valid_envelope_indexes_one_chunk():
     conn = database()
     current = record()
     vector_data = struct.pack("<3f", 1.0, 0.0, 0.0)
@@ -117,10 +118,6 @@ def test_valid_envelope_indexes_one_chunk(monkeypatch):
     }
     client = Client(blobs)
     recorder = EmbedRecorder("google/test", Vec())
-    monkeypatch.setattr(
-        "trove_search.indexer.ensure_vec_dimension",
-        lambda conn, model, dimension: None,
-    )
 
     recorder.handle(conn, client, record(current.ref, (envelope_ref,)), 1)
 
@@ -135,7 +132,7 @@ def test_valid_envelope_indexes_one_chunk(monkeypatch):
     )
 
 
-def test_second_pass_does_not_refetch_or_change_rows(monkeypatch):
+def test_second_pass_does_not_refetch_or_change_rows():
     conn = database()
     current = record()
     vector_data = struct.pack("<3f", 1.0, 0.0, 0.0)
@@ -149,10 +146,6 @@ def test_second_pass_does_not_refetch_or_change_rows(monkeypatch):
     }
     client = Client(blobs)
     recorder = EmbedRecorder("google/test", Vec())
-    monkeypatch.setattr(
-        "trove_search.indexer.ensure_vec_dimension",
-        lambda conn, model, dimension: None,
-    )
     context = record(current.ref, (envelope_ref,))
 
     recorder.handle(conn, client, context, 1)
@@ -202,3 +195,80 @@ def test_no_candidate_deletes_record_rows():
     recorder.handle(conn, object(), current, 2)
 
     assert conn.execute("SELECT COUNT(*) FROM embed_records").fetchone()[0] == 0
+
+
+def test_stale_output_ref_is_not_selected():
+    conn = database()
+    current = record()
+    candidate = "sha224-" + "e" * 56
+    conn.execute(
+        "INSERT INTO embed_envelopes("
+        "ref, record_ref, valid, model, input_fingerprint, outputs_json"
+        ") VALUES (?, ?, 1, 'google/test', ?, ?)",
+        (
+            candidate,
+            current.ref,
+            current.fingerprint(),
+            json.dumps({"ocr": "sha224-" + "o" * 56}),
+        ),
+    )
+
+    selected = EnvelopeStore().select(
+        conn,
+        current,
+        [candidate],
+        "google/test",
+    )
+
+    assert selected is None
+
+
+def test_fingerprint_matching_envelope_wins():
+    conn = database()
+    current = record()
+    matching = "sha224-" + "a" * 56
+    stale = "sha224-" + "b" * 56
+    conn.execute(
+        "INSERT INTO embed_envelopes("
+        "ref, record_ref, valid, model, input_fingerprint, outputs_json"
+        ") VALUES (?, ?, 1, 'google/test', ?, '{}')",
+        (matching, current.ref, current.fingerprint()),
+    )
+    conn.execute(
+        "INSERT INTO embed_envelopes("
+        "ref, record_ref, valid, model, input_fingerprint, outputs_json"
+        ") VALUES (?, ?, 1, 'google/test', 'old-fingerprint', '{}')",
+        (stale, current.ref),
+    )
+
+    selected = EnvelopeStore().select(
+        conn,
+        current,
+        [stale, matching],
+        "google/test",
+    )
+
+    assert selected == matching
+
+
+def test_wrong_mime_is_cached_as_invalid():
+    conn = database()
+    current = record()
+    vector_ref = "sha224-" + "v" * 56
+    envelope_data = envelope(vector_ref, current.ref, current.fingerprint())
+    envelope_data["result"]["blobs"]["vectors"]["mimeType"] = "text/plain"
+    envelope_json = json.dumps(envelope_data).encode()
+    envelope_ref = "sha224-" + hashlib.sha224(envelope_json).hexdigest()
+    client = Client({envelope_ref: envelope_json})
+
+    EnvelopeStore().cache(
+        conn,
+        client,
+        current,
+        envelope_ref,
+    )
+
+    assert conn.execute(
+        "SELECT valid, error FROM embed_envelopes WHERE ref = ?",
+        (envelope_ref,),
+    ).fetchone() == (0, "ValueError")
