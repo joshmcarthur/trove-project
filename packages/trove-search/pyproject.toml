@@ -12,6 +12,9 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest"]
 
+[project.scripts]
+trove-search = "trove_search.indexer:main"
+
 
 [build-system]
 requires = ["uv_build>=0.9.4,<0.12"]

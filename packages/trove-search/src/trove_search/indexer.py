@@ -1,11 +1,24 @@
+import argparse
 import os
+import signal
 import sqlite3
+import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
 import sqlite_vec
-from trove_perkeep import PerkeepError, RecordContext, RecordShapeError
-from trove_perkeep.pending_search import considered_refs
+from trove_perkeep import (
+    PerkeepClient,
+    PerkeepError,
+    RecordContext,
+    RecordShapeError,
+)
+from trove_perkeep.pending_search import considered_refs, pending_query
+from trove_perkeep.runtime import DECISION_POLICY, DECISION_POLICY_VERSION
+
+from trove_search.embeddings import EmbedRecorder
 
 SCHEMA_VERSION = 1
 
@@ -217,3 +230,206 @@ def run_pass(
     except Exception:
         conn.rollback()
         raise
+
+
+READY_FILE = Path("/tmp/trove-search-ready")
+
+
+def _clear_ready() -> None:
+    try:
+        READY_FILE.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def _environment(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="trove-search")
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    subcommands.add_parser("watch")
+    subcommands.add_parser("rebuild")
+    parser.add_argument("--origin", default=os.environ.get("TROVE_PERKEEP_ORIGIN"))
+    parser.add_argument(
+        "--username",
+        default=os.environ.get("TROVE_PERKEEP_USERNAME", "owner"),
+    )
+    parser.add_argument(
+        "--password",
+        default=os.environ.get("TROVE_PERKEEP_PASSWORD"),
+    )
+    parser.add_argument(
+        "--password-file",
+        default=os.environ.get("TROVE_PERKEEP_PASSWORD_FILE"),
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=os.environ.get("TROVE_PERKEEP_TIMEOUT", "30"),
+    )
+    parser.add_argument(
+        "--embed-model",
+        default=os.environ.get("TROVE_EMBED_MODEL"),
+    )
+    parser.add_argument(
+        "--database",
+        default=os.environ.get("TROVE_SEARCH_DB", "/var/lib/trove/search.sqlite3"),
+    )
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=os.environ.get("TROVE_SEARCH_INTERVAL", "300"),
+    )
+    parser.add_argument(
+        "--watch-policy",
+        default=os.environ.get(
+            "TROVE_SEARCH_WATCH_POLICY",
+            f"{DECISION_POLICY}@{DECISION_POLICY_VERSION}",
+        ),
+    )
+    args = parser.parse_args(argv)
+    if not args.origin:
+        parser.error("--origin or TROVE_PERKEEP_ORIGIN is required")
+    if not args.password and not args.password_file:
+        parser.error("--password or TROVE_PERKEEP_PASSWORD_FILE is required")
+    if args.password and args.password_file:
+        parser.error("set only one of password or password file")
+    if args.timeout < 1:
+        parser.error("--timeout must be at least 1")
+    if not args.embed_model:
+        parser.error("--embed-model or TROVE_EMBED_MODEL is required")
+    if args.interval < 1:
+        parser.error("--interval must be at least 1")
+    if not args.watch_policy:
+        parser.error("--watch-policy must be non-empty")
+    return args
+
+
+def _client(args: argparse.Namespace) -> PerkeepClient:
+    password = args.password
+    if args.password_file:
+        password = Path(args.password_file).read_text(encoding="utf-8").strip()
+        if not password:
+            raise OSError("Perkeep password file is empty")
+    return PerkeepClient(
+        args.origin,
+        args.username,
+        password,
+        timeout=args.timeout,
+    )
+
+
+def _handlers(model: str) -> list[Handler]:
+    return [EmbedRecorder(model, sqlite_vec)]
+
+
+def rebuild_database(
+    conn: sqlite3.Connection,
+    client: PerkeepClient,
+    model: str,
+) -> dict[str, int]:
+    reset_database(conn, model)
+    return run_pass(conn, client, _handlers(model), "rebuild")
+
+
+def run_watch_loop(
+    conn: sqlite3.Connection,
+    client: PerkeepClient,
+    model: str,
+    watch_identity: str,
+    interval: float,
+    *,
+    ready_file: Path = READY_FILE,
+    stop: Callable[[], bool] = lambda: False,
+) -> None:
+    handlers = _handlers(model)
+    watch = client.watch("search", pending_query(watch_identity))
+    try:
+        run_pass(conn, client, handlers, "startup")
+        ready_file.parent.mkdir(parents=True, exist_ok=True)
+        ready_file.touch()
+        while not stop():
+            try:
+                watch.receive(timeout=interval)
+            except TimeoutError:
+                run_pass(conn, client, handlers, "interval")
+            except PerkeepError as error:
+                if error.operation != "watch" or error.status is not None:
+                    raise
+                watch.close()
+                watch = client.watch("search", pending_query(watch_identity))
+                run_pass(conn, client, handlers, "reconnect")
+            else:
+                while True:
+                    try:
+                        watch.receive(timeout=0)
+                    except TimeoutError:
+                        break
+                run_pass(conn, client, handlers, "watch")
+    finally:
+        watch.close()
+        try:
+            ready_file.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _environment(argv)
+    if args.command == "rebuild":
+        try:
+            client = _client(args)
+            conn = open_database(Path(args.database), args.embed_model)
+            try:
+                summary = rebuild_database(conn, client, args.embed_model)
+            finally:
+                conn.close()
+            print(
+                f"records={summary['records']} "
+                f"indexed={summary['indexed']} "
+                f"failed={summary['failed']}"
+            )
+            return 0
+        except (PerkeepError, OSError, sqlite3.Error, ValueError) as error:
+            print(f"trove-search: {error}", file=sys.stderr, flush=True)
+            return 1
+
+    stop = False
+    _clear_ready()
+
+    def request_stop(_signum: int, _frame: object) -> None:
+        nonlocal stop
+        stop = True
+        _clear_ready()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+
+    while not stop:
+        conn = None
+        try:
+            client = _client(args)
+            conn = open_database(Path(args.database), args.embed_model)
+            run_watch_loop(
+                conn,
+                client,
+                args.embed_model,
+                args.watch_policy,
+                args.interval,
+                stop=lambda: stop,
+            )
+        except (
+            PerkeepError,
+            OSError,
+            sqlite3.Error,
+            RuntimeError,
+            TimeoutError,
+            ValueError,
+        ) as error:
+            print(f"trove-search: {error}", file=sys.stderr, flush=True)
+            _clear_ready()
+            if stop:
+                break
+            time.sleep(1)
+        finally:
+            if conn is not None:
+                conn.close()
+    return 0
