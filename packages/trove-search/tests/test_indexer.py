@@ -1,8 +1,14 @@
 import sqlite3
 
 import pytest
+import sqlite_vec
 from trove_perkeep import PerkeepError, RecordContext
-from trove_search.indexer import run_pass
+from trove_search.indexer import (
+    DimensionMismatchError,
+    ensure_vec_dimension,
+    reset_database,
+    run_pass,
+)
 
 
 class SearchClient:
@@ -116,3 +122,37 @@ def test_pass_rolls_back_on_perkeep_error(monkeypatch):
     with pytest.raises(PerkeepError):
         run_pass(conn, object(), [Handler()], "startup")
     assert conn.execute("SELECT COUNT(*) FROM passes").fetchone()[0] == 0
+
+
+def test_reset_database_removes_sqlite_vec_state():
+    conn = sqlite3.connect(":memory:")
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
+    conn.execute(
+        "CREATE VIRTUAL TABLE vec_chunks USING "
+        "vec0(embedding float[3] distance_metric=cosine)"
+    )
+
+    reset_database(conn, "google/test")
+
+    assert conn.execute("SELECT value FROM meta WHERE key = 'model'").fetchone()[0] == (
+        "google/test"
+    )
+    assert (
+        conn.execute(
+            "SELECT name FROM sqlite_master WHERE name LIKE 'vec_chunks%'"
+        ).fetchall()
+        == []
+    )
+    conn.close()
+
+
+def test_dimension_mismatch_is_explicit():
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    conn.execute("INSERT INTO meta(key, value) VALUES ('model', 'google/test')")
+    conn.execute("INSERT INTO meta(key, value) VALUES ('dimension', '3')")
+
+    with pytest.raises(DimensionMismatchError):
+        ensure_vec_dimension(conn, "google/test", 768)

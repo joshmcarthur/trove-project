@@ -23,6 +23,12 @@ from trove_search.embeddings import EmbedRecorder
 SCHEMA_VERSION = 1
 
 
+class DimensionMismatchError(ValueError):
+    def __init__(self, dimension: int) -> None:
+        super().__init__(f"embedding dimension changed to {dimension}")
+        self.dimension = dimension
+
+
 class Handler(Protocol):
     def begin(self, conn: sqlite3.Connection, generation: int) -> None: ...
 
@@ -144,6 +150,7 @@ def create_vec_table(conn: sqlite3.Connection, dimension: int) -> None:
 
 def reset_database(conn: sqlite3.Connection, model: str) -> None:
     conn.execute("BEGIN IMMEDIATE")
+    conn.execute('DROP TABLE IF EXISTS "vec_chunks"')
     names = [
         row[0]
         for row in conn.execute(
@@ -176,7 +183,7 @@ def ensure_vec_dimension(
     if model_row is not None and model_row[0] != model:
         raise ValueError("embedding model changed")
     if dimension_row is not None and int(dimension_row[0]) != dimension:
-        raise ValueError("embedding dimension changed")
+        raise DimensionMismatchError(dimension)
     if dimension_row is None:
         conn.execute(
             "INSERT INTO meta(key, value) VALUES ('dimension', ?)",
@@ -215,6 +222,8 @@ def run_pass(
                     handler.handle(conn, client, record, generation)
                 except PerkeepError:
                     raise
+                except DimensionMismatchError:
+                    raise
                 except Exception:
                     failed += 1
         for handler in handlers:
@@ -225,8 +234,24 @@ def run_pass(
             (records, failed, generation),
         )
         conn.commit()
-        indexed = conn.execute("SELECT COUNT(*) FROM embed_records").fetchone()[0]
+        indexed = conn.execute(
+            "SELECT COUNT(*) FROM embed_records WHERE envelope_ref IS NOT NULL"
+        ).fetchone()[0]
         return {"records": records, "indexed": indexed, "failed": failed}
+    except DimensionMismatchError:
+        conn.rollback()
+        model = next(
+            (
+                handler.model
+                for handler in handlers
+                if isinstance(handler, EmbedRecorder)
+            ),
+            None,
+        )
+        if model is None:
+            raise
+        reset_database(conn, model)
+        return run_pass(conn, client, handlers, trigger)
     except Exception:
         conn.rollback()
         raise

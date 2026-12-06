@@ -15,38 +15,6 @@ class SqliteVec(Protocol):
     def serialize_float32(self, values: list[float]) -> bytes: ...
 
 
-def create_tables(conn: sqlite3.Connection) -> None:
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS embed_envelopes(
-            ref TEXT PRIMARY KEY,
-            record_ref TEXT NOT NULL,
-            valid INTEGER NOT NULL,
-            model TEXT,
-            input_fingerprint TEXT,
-            outputs_json TEXT,
-            error TEXT
-        );
-        CREATE TABLE IF NOT EXISTS embed_records(
-            record_ref TEXT PRIMARY KEY,
-            envelope_ref TEXT,
-            input_current INTEGER NOT NULL,
-            generation INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS embed_chunks(
-            id INTEGER PRIMARY KEY,
-            record_ref TEXT NOT NULL,
-            envelope_ref TEXT NOT NOT NULL,
-            chunk_id TEXT NOT NULL,
-            source TEXT NOT NULL,
-            start INTEGER NOT NULL,
-            end INTEGER NOT NULL,
-            preview TEXT NOT NULL
-        );
-        """
-    )
-
-
 class EmbedRecorder:
     def __init__(self, model: str, vec: SqliteVec) -> None:
         self.model = model
