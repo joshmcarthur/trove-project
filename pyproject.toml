@@ -27,6 +27,7 @@ dev = [
     "ruff",
     "pytest",
     "trove-perkeep",
+    "trove-search",
     "trove-decision-openrouter",
     "trove-provider-openrouter",
     "trove-tool-ocr",
@@ -43,6 +44,7 @@ dev = [
 
 [tool.uv.sources]
 trove-perkeep = { workspace = true }
+trove-search = { workspace = true }
 trove-decision-openrouter = { workspace = true }
 trove-provider-openrouter = { workspace = true }
 trove-tool-colours = { workspace = true }
