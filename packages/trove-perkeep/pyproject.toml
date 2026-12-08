@@ -5,6 +5,9 @@ description = "Perkeep protocol client, record context and search watches for Tr
 requires-python = ">=3.13"
 dependencies = ["websockets>=14"]
 
+[project.scripts]
+trove-perkeep-runtime = "trove_perkeep.monitor:main"
+
 [build-system]
 requires = ["uv_build>=0.9.4,<0.12"]
 build-backend = "uv_build"
