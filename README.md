@@ -47,8 +47,7 @@ uv run zensical build
 Perkeep contract and container tests:
 
 ```bash
-TROVE_TEST_PERKEEP=1 uv run --all-extras pytest \
-  packages/trove-decisions/tests/test_perkeep_contract.py
+TROVE_TEST_PERKEEP=1 uv run --all-extras pytest packages
 
 TROVE_TEST_CONTAINER=1 uv run --all-extras pytest \
   deploy/perkeep/test_sidecar.py

@@ -47,6 +47,8 @@ jobs:
         run: uv run --with playwright playwright install --with-deps chromium-headless-shell
 
       - name: Test ${{ matrix.name }}
+        env:
+          TROVE_TEST_PERKEEP: "1"
         run: uv run --all-extras --with pytest pytest '${{ matrix.path }}'
 
   quality:
@@ -83,11 +85,6 @@ jobs:
 
       - name: Install
         run: uv sync --frozen --group dev --all-extras
-
-      - name: Test Perkeep protocol contract
-        env:
-          TROVE_TEST_PERKEEP: "1"
-        run: uv run --all-extras pytest packages/trove-decisions/tests/test_perkeep_contract.py
 
       - name: Test Perkeep sidecar
         env:

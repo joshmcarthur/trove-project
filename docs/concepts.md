@@ -15,7 +15,12 @@ resolved state remains stable and provenance explains each copy.
 
 ## Tools
 
-Tools are declared by installed Python package entry points in `trove.decisions.tools`.
+Tools belong to decisions. The `trove-decisions` package owns the tool
+contract and the two extension-point groups, so core does not know about tools:
+
+- `trove.decisions.tools`: installed tool packages (`trove-tool-*`).
+- `trove.decisions.providers`: optional decision model providers.
+
 A tool receives one bounded `RecordContext`, typed options, and whole content
 within the existing content limit.
 
