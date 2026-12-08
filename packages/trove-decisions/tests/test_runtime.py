@@ -14,8 +14,14 @@ from trove_decisions.runtime import (
     core_policy,
     decision_policy,
     discover_decision_provider,
+    plugin,
     process_records,
 )
+from trove_perkeep.monitor import parse_args
+
+
+def _environment(argv):
+    return parse_args([plugin], argv)
 
 
 def test_core_policy_is_a_zero_tool_no_op(monkeypatch):
@@ -130,8 +136,6 @@ def test_process_records_uses_model_result_and_diagnostics(monkeypatch):
 
 
 def test_runtime_environment_requires_origin_and_password(monkeypatch):
-    from trove_decisions.runtime import _environment
-
     monkeypatch.delenv("TROVE_PERKEEP_ORIGIN", raising=False)
     monkeypatch.delenv("TROVE_PERKEEP_PASSWORD", raising=False)
 
@@ -139,21 +143,7 @@ def test_runtime_environment_requires_origin_and_password(monkeypatch):
         _environment([])
 
 
-def test_clear_ready_removes_stale_marker(tmp_path, monkeypatch):
-    from trove_decisions.runtime import _clear_ready
-
-    marker = tmp_path / "trove-perkeep-ready"
-    marker.touch()
-    monkeypatch.setattr("trove_decisions.runtime.READY_FILE", marker)
-
-    _clear_ready()
-
-    assert not marker.exists()
-
-
 def test_runtime_accepts_password_file(monkeypatch):
-    from trove_decisions.runtime import _environment
-
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://proxy:8080")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD_FILE", "/run/secret/perkeep-password")
     monkeypatch.delenv("TROVE_PERKEEP_PASSWORD", raising=False)
@@ -165,8 +155,6 @@ def test_runtime_accepts_password_file(monkeypatch):
 
 
 def test_runtime_accepts_optional_provider_configuration(monkeypatch):
-    from trove_decisions.runtime import _environment
-
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
     monkeypatch.setenv("TROVE_DECISION_PROVIDER", "openrouter")
@@ -184,8 +172,6 @@ def test_runtime_accepts_optional_provider_configuration(monkeypatch):
 
 
 def test_runtime_rejects_partial_provider_configuration(monkeypatch):
-    from trove_decisions.runtime import _environment
-
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
     monkeypatch.setenv("TROVE_DECISION_PROVIDER", "openrouter")
@@ -195,8 +181,6 @@ def test_runtime_rejects_partial_provider_configuration(monkeypatch):
 
 
 def test_runtime_rejects_invalid_provider_options(monkeypatch):
-    from trove_decisions.runtime import _environment
-
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
     monkeypatch.setenv("TROVE_DECISION_OPTIONS", "[]")
@@ -275,11 +259,56 @@ def test_runtime_environment_rejects_invalid_numeric_values(
     variable,
     value,
 ):
-    from trove_decisions.runtime import _environment
-
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
     monkeypatch.setenv(variable, value)
 
     with pytest.raises(SystemExit):
         _environment([])
+
+
+def test_decisions_plugin_runs_under_the_monitor_like_process_records(
+    monkeypatch, tmp_path
+):
+
+    from test_terminal import REF, Client
+    from trove_perkeep import Monitor, RecordContext, pending_query
+
+    monkeypatch.setattr("trove_decisions.runtime.discover_tools", lambda: ())
+    monkeypatch.setattr("trove_perkeep.monitor.READY_FILE", tmp_path / "ready")
+    args = parse_args(
+        [plugin], ["--origin", "http://x", "--password", "p", "--limit", "5"]
+    )
+    expected = Client()
+    process_records(expected, [RecordContext.load(expected, REF)])
+
+    class MonitoredClient(Client):
+        queries = []
+
+        def search_pages(self, query):
+            self.queries.append(query)
+            yield {"blobs": [{"blob": REF}]}
+
+        def watch(self, tag, query):
+            class Quiet:
+                def receive(self, timeout=None):
+                    raise TimeoutError
+
+                def close(self):
+                    pass
+
+            return Quiet()
+
+        def add_attribute(self, permanode, attribute, value):
+            claim = super().add_attribute(permanode, attribute, value)
+            if attribute == "trove-seen":
+                monitor.request_stop()
+            return claim
+
+    client = MonitoredClient()
+    monitor = Monitor(lambda: client, [plugin], args, poll=0.001)
+
+    monitor.run()
+
+    assert client.calls == expected.calls
+    assert client.queries == [pending_query("trove-core@1", 5)]
