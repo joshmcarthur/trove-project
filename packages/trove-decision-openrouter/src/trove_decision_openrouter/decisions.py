@@ -1,6 +1,6 @@
 import math
 
-from trove_perkeep import DecisionModelOutput
+from trove_decisions import DecisionModelOutput
 from trove_provider_openrouter import decisions_state, usage_cost
 
 from .openrouter import (

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
-from trove_perkeep import Tool, ToolBlob, ToolInput, ToolOutput
+from trove_decisions import Tool, ToolBlob, ToolInput, ToolOutput
 
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_TEXT_CHARS = 256 * 1024

@@ -5,7 +5,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from trove_perkeep import (
+from trove_decisions import (
     DocumentPart,
     FilePart,
     ImagePart,

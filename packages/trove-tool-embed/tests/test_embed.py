@@ -4,12 +4,8 @@ import struct
 from types import SimpleNamespace
 
 import pytest
-from trove_perkeep import (
-    Policy,
-    RecordContext,
-    ResponseTooLarge,
-    run_tools,
-)
+from trove_decisions import Policy, run_tools
+from trove_perkeep import RecordContext, ResponseTooLarge
 from trove_provider_openrouter import OpenRouterClient
 from trove_tool_embed import EMBED, EmbedResult, Options
 from trove_tool_embed.embed import _chunks, _sources

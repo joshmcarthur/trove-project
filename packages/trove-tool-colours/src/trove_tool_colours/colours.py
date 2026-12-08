@@ -22,7 +22,7 @@ from typing import Annotated
 import pillow_heif
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
-from trove_perkeep import Tool, ToolInput
+from trove_decisions import Tool, ToolInput
 
 # Registers the "HEIF" format with Pillow's process-wide opener registry.
 pillow_heif.register_heif_opener()

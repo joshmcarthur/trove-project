@@ -18,14 +18,13 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-
-from .perkeep_client import (
+from trove_perkeep.perkeep_client import (
     PerkeepClient,
     ResponseTooLarge,
     verify_content,
 )
-from .perkeep_error import _DETAIL_LIMIT
-from .record_context import RecordContext
+from trove_perkeep.perkeep_error import _DETAIL_LIMIT
+from trove_perkeep.record_context import RecordContext
 
 
 class DecisionError(ValueError):
@@ -689,7 +688,7 @@ def _identity(name: str, version: str) -> str:
     return f"{name}@{version}"
 
 
-def discover_tools(group: str = "trove.tools") -> tuple[Tool, ...]:
+def discover_tools(group: str = "trove.decisions.tools") -> tuple[Tool, ...]:
     """Load and validate tools declared by installed package entry points."""
     tools: list[Tool] = []
     names: set[str] = set()

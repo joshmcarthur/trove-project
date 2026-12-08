@@ -4,12 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from trove_perkeep import (
-    Decision,
-    RecordContext,
-    ToolInput,
-    run_tools,
-)
+from trove_decisions import Decision, ToolInput, run_tools
+from trove_perkeep import RecordContext
 from trove_provider_openrouter import OpenRouterClient, OpenRouterError
 from trove_tool_describe import DESCRIBE, DescribeResult, Options
 from trove_tool_describe.describe import (

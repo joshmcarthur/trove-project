@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from trove_perkeep import ToolInput
+from trove_decisions import ToolInput
 from trove_tool_crop import CROP_REGION, CropResult, Options
 from trove_tool_crop.crop import crop_region
 

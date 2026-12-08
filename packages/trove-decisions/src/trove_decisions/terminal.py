@@ -2,10 +2,11 @@ import json
 import math
 from importlib.metadata import PackageNotFoundError
 
+from trove_perkeep.perkeep_client import PerkeepClient
+from trove_perkeep.perkeep_error import _DETAIL_LIMIT
+from trove_perkeep.record_context import RecordContext
+
 from .decision import Decision, dependency_versions
-from .perkeep_client import PerkeepClient
-from .perkeep_error import _DETAIL_LIMIT
-from .record_context import RecordContext
 from .tool_run import ToolRun
 
 # Policy and tool limits keep a decision near 11 KiB at worst. This only guards

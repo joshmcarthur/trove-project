@@ -9,7 +9,7 @@ import pypdfium2
 import pytesseract
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field
-from trove_perkeep import Tool, ToolBlob, ToolInput, ToolOutput
+from trove_decisions import Tool, ToolBlob, ToolInput, ToolOutput
 
 pillow_heif.register_heif_opener()
 

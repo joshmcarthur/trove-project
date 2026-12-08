@@ -1,7 +1,7 @@
 from types import MappingProxyType, SimpleNamespace
 
 import pytest
-from trove_perkeep import ToolInput
+from trove_decisions import ToolInput
 from trove_tool_webpage import WEBPAGE_CAPTURE, Options
 from trove_tool_webpage.webpage import _validate_public_url, webpage_capture
 

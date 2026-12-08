@@ -6,12 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import BaseModel
-from trove_perkeep import (
+from trove_decisions import (
     Decision,
-    PerkeepError,
     Policy,
-    RecordContext,
-    ResponseTooLarge,
     Tool,
     ToolBlob,
     ToolInput,
@@ -19,7 +16,8 @@ from trove_perkeep import (
     run_tools,
     tool_run,
 )
-from trove_perkeep.decision import MAX_CONTENT_BYTES
+from trove_decisions.decision import MAX_CONTENT_BYTES
+from trove_perkeep import PerkeepError, RecordContext, ResponseTooLarge
 
 REF = "sha224-02cde2564993f77c8771ebd07c2c0835a9b02177cbe99c35c4288176"
 FILE_REF = "sha224-094d1b0ab257bf455ea50f6b7d15d83c320303aee052343aa4541245"
@@ -280,7 +278,7 @@ def test_failed_tools_are_excluded_from_later_outputs():
 
 
 def test_output_blob_publishes_declared_dependency_versions(monkeypatch):
-    from trove_perkeep import decision
+    from trove_decisions import decision
 
     monkeypatch.setattr(decision, "version", lambda name: "13.0.0")
     client = Client()
@@ -296,7 +294,7 @@ def test_output_blob_publishes_declared_dependency_versions(monkeypatch):
 
 
 def test_missing_declared_dependency_is_a_permanent_tool_failure(monkeypatch):
-    from trove_perkeep import decision
+    from trove_decisions import decision
 
     def missing(name):
         raise PackageNotFoundError(name)
@@ -450,7 +448,7 @@ def test_reused_chain_reuses_downstream_output():
 
 @pytest.mark.parametrize("change", ["options", "version", "fingerprint", "dependency"])
 def test_changed_identity_runs_the_tool(change, monkeypatch):
-    from trove_perkeep import decision
+    from trove_decisions import decision
 
     versions = {"Example": "1"}
     monkeypatch.setattr(decision, "version", lambda name: versions[name])

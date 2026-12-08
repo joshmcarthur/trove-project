@@ -1,6 +1,6 @@
 import json
 
-from trove_perkeep import DecisionModelOutput
+from trove_decisions import DecisionModelOutput
 from trove_provider_openrouter import (
     response_diagnostics,
     response_output_text,

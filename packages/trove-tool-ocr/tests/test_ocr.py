@@ -4,7 +4,7 @@ from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 from PIL import Image
-from trove_perkeep import ToolInput, ToolOutput
+from trove_decisions import ToolInput, ToolOutput
 from trove_tool_ocr import OCR, OCRResult, Options
 from trove_tool_ocr.ocr import ocr
 

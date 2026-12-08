@@ -3,7 +3,7 @@ from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 import pytest
-from trove_perkeep import ToolInput
+from trove_decisions import ToolInput
 from trove_tool_document import (
     EXTRACT_DOCUMENT_TEXT,
     DocumentTextResult,

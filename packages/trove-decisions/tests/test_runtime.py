@@ -1,6 +1,6 @@
 import pytest
 from pydantic import BaseModel
-from trove_perkeep import (
+from trove_decisions import (
     Decision,
     DecisionModel,
     DecisionModelContent,
@@ -8,7 +8,7 @@ from trove_perkeep import (
     DecisionModelResult,
     TextPart,
 )
-from trove_perkeep.runtime import (
+from trove_decisions.runtime import (
     DECISION_POLICY,
     _decision_model,
     core_policy,
@@ -19,7 +19,7 @@ from trove_perkeep.runtime import (
 
 
 def test_core_policy_is_a_zero_tool_no_op(monkeypatch):
-    monkeypatch.setattr("trove_perkeep.runtime.discover_tools", lambda: ())
+    monkeypatch.setattr("trove_decisions.runtime.discover_tools", lambda: ())
     policy = core_policy()
 
     assert policy.identity == "trove-core@1"
@@ -31,13 +31,13 @@ def test_core_policy_exposes_discovered_tools(monkeypatch):
     class Options(BaseModel):
         pass
 
-    from trove_perkeep import Tool
+    from trove_decisions import Tool
 
     def unused(tool_input):
         return None
 
     tool = Tool("ocr", "1", "OCR.", Options, unused)
-    monkeypatch.setattr("trove_perkeep.runtime.discover_tools", lambda: (tool,))
+    monkeypatch.setattr("trove_decisions.runtime.discover_tools", lambda: (tool,))
 
     policy = core_policy()
 
@@ -52,15 +52,15 @@ def test_process_records_skips_recovered_and_processes_pending(monkeypatch):
     recovered = iter([True, False])
 
     monkeypatch.setattr(
-        "trove_perkeep.runtime.recover_seen",
+        "trove_decisions.runtime.recover_seen",
         lambda client, record, identity: next(recovered),
     )
     monkeypatch.setattr(
-        "trove_perkeep.runtime.run_tools",
+        "trove_decisions.runtime.run_tools",
         lambda client, record, decision: (),
     )
     monkeypatch.setattr(
-        "trove_perkeep.runtime.settle",
+        "trove_decisions.runtime.settle",
         lambda client, record, decision, runs: "no-op",
     )
 
@@ -91,23 +91,23 @@ def test_process_records_uses_model_result_and_diagnostics(monkeypatch):
     model = Model()
     settled = []
 
-    monkeypatch.setattr("trove_perkeep.runtime.discover_tools", lambda: ())
+    monkeypatch.setattr("trove_decisions.runtime.discover_tools", lambda: ())
     monkeypatch.setattr(
-        "trove_perkeep.runtime.decision_model_content",
+        "trove_decisions.runtime.decision_model_content",
         lambda client, record: DecisionModelContent(
             (TextPart(text="record"),), ("metadata fallback",)
         ),
     )
     monkeypatch.setattr(
-        "trove_perkeep.runtime.recover_seen",
+        "trove_decisions.runtime.recover_seen",
         lambda client, record, identity: False,
     )
     monkeypatch.setattr(
-        "trove_perkeep.runtime.run_tools",
+        "trove_decisions.runtime.run_tools",
         lambda client, record, decision: (),
     )
     monkeypatch.setattr(
-        "trove_perkeep.runtime.settle",
+        "trove_decisions.runtime.settle",
         lambda client, record, decision, runs, **kwargs: settled.append(kwargs),
     )
 
@@ -130,7 +130,7 @@ def test_process_records_uses_model_result_and_diagnostics(monkeypatch):
 
 
 def test_runtime_environment_requires_origin_and_password(monkeypatch):
-    from trove_perkeep.runtime import _environment
+    from trove_decisions.runtime import _environment
 
     monkeypatch.delenv("TROVE_PERKEEP_ORIGIN", raising=False)
     monkeypatch.delenv("TROVE_PERKEEP_PASSWORD", raising=False)
@@ -140,11 +140,11 @@ def test_runtime_environment_requires_origin_and_password(monkeypatch):
 
 
 def test_clear_ready_removes_stale_marker(tmp_path, monkeypatch):
-    from trove_perkeep.runtime import _clear_ready
+    from trove_decisions.runtime import _clear_ready
 
     marker = tmp_path / "trove-perkeep-ready"
     marker.touch()
-    monkeypatch.setattr("trove_perkeep.runtime.READY_FILE", marker)
+    monkeypatch.setattr("trove_decisions.runtime.READY_FILE", marker)
 
     _clear_ready()
 
@@ -152,7 +152,7 @@ def test_clear_ready_removes_stale_marker(tmp_path, monkeypatch):
 
 
 def test_runtime_accepts_password_file(monkeypatch):
-    from trove_perkeep.runtime import _environment
+    from trove_decisions.runtime import _environment
 
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://proxy:8080")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD_FILE", "/run/secret/perkeep-password")
@@ -165,7 +165,7 @@ def test_runtime_accepts_password_file(monkeypatch):
 
 
 def test_runtime_accepts_optional_provider_configuration(monkeypatch):
-    from trove_perkeep.runtime import _environment
+    from trove_decisions.runtime import _environment
 
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
@@ -184,7 +184,7 @@ def test_runtime_accepts_optional_provider_configuration(monkeypatch):
 
 
 def test_runtime_rejects_partial_provider_configuration(monkeypatch):
-    from trove_perkeep.runtime import _environment
+    from trove_decisions.runtime import _environment
 
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
@@ -195,7 +195,7 @@ def test_runtime_rejects_partial_provider_configuration(monkeypatch):
 
 
 def test_runtime_rejects_invalid_provider_options(monkeypatch):
-    from trove_perkeep.runtime import _environment
+    from trove_decisions.runtime import _environment
 
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")
@@ -219,8 +219,12 @@ def test_discover_decision_provider(monkeypatch):
         pass
 
     monkeypatch.setattr(
-        "trove_perkeep.runtime.entry_points",
-        lambda group: [_EntryPoint("openrouter", Provider)],
+        "trove_decisions.runtime.entry_points",
+        lambda group: (
+            [_EntryPoint("openrouter", Provider)]
+            if group == "trove.decisions.providers"
+            else []
+        ),
     )
 
     assert discover_decision_provider("openrouter") is Provider
@@ -247,7 +251,7 @@ def test_decision_model_builds_from_entry_point(monkeypatch):
         decision_timeout = 30.0
 
     monkeypatch.setattr(
-        "trove_perkeep.runtime.entry_points",
+        "trove_decisions.runtime.entry_points",
         lambda group: [_EntryPoint("openrouter", Completer)],
     )
 
@@ -271,7 +275,7 @@ def test_runtime_environment_rejects_invalid_numeric_values(
     variable,
     value,
 ):
-    from trove_perkeep.runtime import _environment
+    from trove_decisions.runtime import _environment
 
     monkeypatch.setenv("TROVE_PERKEEP_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.setenv("TROVE_PERKEEP_PASSWORD", "test")

@@ -6,7 +6,7 @@ from typing import Annotated
 
 import pypdfium2
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
-from trove_perkeep import Tool, ToolInput
+from trove_decisions import Tool, ToolInput
 
 MIME_TYPES = {
     "application/pdf",

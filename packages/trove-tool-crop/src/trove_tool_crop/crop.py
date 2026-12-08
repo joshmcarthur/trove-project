@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 import pillow_heif
 from PIL import Image, ImageOps
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
-from trove_perkeep import Tool, ToolInput
+from trove_decisions import Tool, ToolInput
 
 pillow_heif.register_heif_opener()
 

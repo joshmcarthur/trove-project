@@ -5,7 +5,7 @@ description = "webpage_capture tool for the Trove Perkeep tool loop"
 requires-python = ">=3.13"
 dependencies = [
     "playwright==1.55.0",
-    "trove-perkeep",
+    "trove-decisions",
 ]
 
 [dependency-groups]
@@ -18,5 +18,5 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "trove_tool_webpage"
 
-[project.entry-points."trove.tools"]
+[project.entry-points."trove.decisions.tools"]
 webpage_capture = "trove_tool_webpage:WEBPAGE_CAPTURE"

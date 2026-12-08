@@ -3,7 +3,7 @@ import hashlib
 
 import pytest
 from pydantic import BaseModel, ConfigDict
-from trove_perkeep import (
+from trove_decisions import (
     Decision,
     DecisionError,
     DecisionModel,
@@ -14,15 +14,14 @@ from trove_perkeep import (
     FilePart,
     ImagePart,
     Policy,
-    RecordContext,
     TextPart,
     Tool,
     URLPart,
     VideoPart,
     decision_model_content,
     decision_model_request,
-    pending_query,
 )
+from trove_perkeep import RecordContext, pending_query
 from trove_perkeep.perkeep_error import _DETAIL_LIMIT
 
 REF = "sha224-02cde2564993f77c8771ebd07c2c0835a9b02177cbe99c35c4288176"
@@ -469,7 +468,7 @@ def test_invalid_url_with_host_or_credentials_is_rejected():
 
 def test_decision_model_request_rejects_partial_file_refs():
     with pytest.raises(ValueError, match="both be present or absent"):
-        from trove_perkeep.decision import DecisionModelInput
+        from trove_decisions.decision import DecisionModelInput
 
         DecisionModelInput(
             policy="p",
@@ -566,21 +565,25 @@ class _EntryPoint:
 
 
 def test_discover_tools_loads_valid_entry_points(monkeypatch):
-    from trove_perkeep.decision import discover_tools
+    from trove_decisions.decision import discover_tools
 
     monkeypatch.setattr(
-        "trove_perkeep.decision.entry_points",
-        lambda group: [
-            _EntryPoint("extract_colours", COLOURS),
-            _EntryPoint("ocr", OCR),
-        ],
+        "trove_decisions.decision.entry_points",
+        lambda group: (
+            [
+                _EntryPoint("extract_colours", COLOURS),
+                _EntryPoint("ocr", OCR),
+            ]
+            if group == "trove.decisions.tools"
+            else []
+        ),
     )
 
     assert discover_tools() == (COLOURS, OCR)
 
 
 def test_discover_tools_rejects_invalid_entry_points(monkeypatch):
-    from trove_perkeep.decision import discover_tools
+    from trove_decisions.decision import discover_tools
 
     cases = [
         (_EntryPoint("ocr", object()), "must declare a Tool"),
@@ -597,12 +600,12 @@ def test_discover_tools_rejects_invalid_entry_points(monkeypatch):
     for entry_point, detail in cases:
         if isinstance(entry_point, list):
             monkeypatch.setattr(
-                "trove_perkeep.decision.entry_points",
+                "trove_decisions.decision.entry_points",
                 lambda group, points=entry_point: points,
             )
         else:
             monkeypatch.setattr(
-                "trove_perkeep.decision.entry_points",
+                "trove_decisions.decision.entry_points",
                 lambda group, point=entry_point: [point],
             )
         with pytest.raises(ValueError, match=detail):

@@ -9,6 +9,11 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
+from trove_perkeep.pending_search import PendingSearchWatch
+from trove_perkeep.perkeep_client import PerkeepClient
+from trove_perkeep.perkeep_error import PerkeepError
+from trove_perkeep.record_context import RecordContext
+
 from .decision import (
     DecisionError,
     DecisionModel,
@@ -16,10 +21,6 @@ from .decision import (
     decision_model_content,
     discover_tools,
 )
-from .pending_search import PendingSearchWatch
-from .perkeep_client import PerkeepClient
-from .perkeep_error import PerkeepError
-from .record_context import RecordContext
 from .terminal import recover_seen, settle
 from .tool_run import run_tools
 
@@ -204,7 +205,7 @@ def _environment(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def discover_decision_provider(name: str) -> type:
-    for entry_point in entry_points(group="trove.decision_providers"):
+    for entry_point in entry_points(group="trove.decisions.providers"):
         if entry_point.name == name:
             provider = entry_point.load()
             if not callable(provider):

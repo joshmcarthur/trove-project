@@ -1,12 +1,9 @@
 [project]
 name = "trove-perkeep"
 version = "0.1.0"
-description = "Perkeep protocol client and policy decision validation for Trove"
+description = "Perkeep protocol client, record context and search watches for Trove"
 requires-python = ">=3.13"
-dependencies = ["pydantic>=2.14", "websockets>=14"]
-
-[project.scripts]
-trove-perkeep-runtime = "trove_perkeep.runtime:main"
+dependencies = ["websockets>=14"]
 
 [build-system]
 requires = ["uv_build>=0.9.4,<0.12"]

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Bounded OpenRouter and OpenAI-compatible HTTP client for Trove"
 requires-python = ">=3.13"
 dependencies = [
-    "trove-perkeep",
+    "trove-decisions",
 ]
 
 [dependency-groups]
