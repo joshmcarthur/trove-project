@@ -137,7 +137,7 @@ Duplicate work is bounded and accepted:
   identity reprocesses a record. An explicit force rerun bypasses terminal
   recovery and appends a fresh decision and seen claim (#277).
 
-The Perkeep contract tests in `packages/trove-perkeep/tests/test_perkeep_contract.py`
+The Perkeep contract tests in `packages/trove-decisions/tests/test_perkeep_contract.py`
 check this against the pinned sidecar.
 
 ## Key protection and verification

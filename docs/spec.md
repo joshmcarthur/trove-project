@@ -54,7 +54,7 @@ content-required tool fails explicitly for that record.
 
 Tools receive bounded content and must publish deterministic JSON results.
 
-Tool entries are discovered from the `trove.tools` Python package entry-point
+Tool entries are discovered from the `trove.decisions.tools` Python package entry-point
 group. A derived image can add a tool package without changing core package
 source.
 
@@ -82,7 +82,7 @@ responses, request media, and tool output are not written to runtime logs or
 terminal claims. Terminal claims contain only bounded identities, refs,
 diagnostics, and cost.
 
-An optional provider package declares a `trove.decision_providers` entry point.
+An optional provider package declares a `trove.decisions.providers` entry point.
 The core runtime discovers the entry point by provider name, validates provider
 configuration, builds the provider-neutral request, and passes the strict
 provider result through `Policy.decide()`. Provider SDKs and credentials remain

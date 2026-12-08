@@ -25,13 +25,13 @@ ingest service and has no public route or Trove auth server.
 
 ## Derived tools
 
-Core images contain only `trove-perkeep` and `trove-perkeep-runtime`.
+Core images contain only `trove-decisions`, `trove-perkeep` and the `trove-perkeep-runtime` script.
 Derived images add one or more tool packages:
 
 - `trove-tool-colours`: `extract_colours@1`.
 - `trove-tool-ocr`: `ocr@1`.
 
-Both tools use the `trove.tools` entry-point contract. Add a tool issue from
+Both tools use the `trove.decisions.tools` entry-point contract. Add a tool issue from
 `.github/ISSUE_TEMPLATE/tool.yml` when proposing another derived tool.
 
 ## Development
@@ -39,7 +39,7 @@ Both tools use the `trove.tools` entry-point contract. Add a tool issue from
 ```bash
 uv sync --group dev
 uv run ruff format --check .
-uv run ruff check packages/trove-perkeep packages/trove-tool-colours packages/trove-tool-ocr deploy
+uv run ruff check packages/trove-decisions packages/trove-perkeep packages/trove-tool-colours packages/trove-tool-ocr deploy
 uv run --all-extras pytest
 uv run zensical build
 ```
@@ -48,7 +48,7 @@ Perkeep contract and container tests:
 
 ```bash
 TROVE_TEST_PERKEEP=1 uv run --all-extras pytest \
-  packages/trove-perkeep/tests/test_perkeep_contract.py
+  packages/trove-decisions/tests/test_perkeep_contract.py
 
 TROVE_TEST_CONTAINER=1 uv run --all-extras pytest \
   deploy/perkeep/test_sidecar.py

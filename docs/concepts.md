@@ -15,7 +15,7 @@ resolved state remains stable and provenance explains each copy.
 
 ## Tools
 
-Tools are declared by installed Python package entry points in `trove.tools`.
+Tools are declared by installed Python package entry points in `trove.decisions.tools`.
 A tool receives one bounded `RecordContext`, typed options, and whole content
 within the existing content limit.
 

@@ -254,10 +254,10 @@ This deletes the archive, the password and the signing key. You cannot undo it.
 ## Test
 
 ```bash
-TROVE_TEST_PERKEEP=1 uv run --all-extras pytest packages/trove-perkeep/tests/test_perkeep_contract.py
+TROVE_TEST_PERKEEP=1 uv run --all-extras pytest packages/trove-decisions/tests/test_perkeep_contract.py
 ```
 
-The `trove-perkeep` contract test starts this stack as a separate Compose
+The Perkeep contract test starts this stack as a separate Compose
 project on a random loopback port, so every request goes through the proxy.
 It checks that unauthenticated HTTP requests and WebSocket upgrades get `401`.
 It checks discovery, the root redirect, the UI, upload, download, signed
