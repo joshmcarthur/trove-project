@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
-from trove_perkeep import Tool, ToolInput
+from trove_decisions import Tool, ToolInput
 
 MIME_TYPES = {
     "video/mp4",

@@ -2,7 +2,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Literal
 
-from trove_perkeep import DecisionModelInput, DecisionModelResult
+from trove_decisions import DecisionModelInput, DecisionModelResult
 from trove_provider_openrouter import OpenRouterClient, OpenRouterError
 
 Mode = Literal["decisions", "responses"]

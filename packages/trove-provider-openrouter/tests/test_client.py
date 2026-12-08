@@ -3,7 +3,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from trove_perkeep import ImagePart
+from trove_decisions import ImagePart
 from trove_provider_openrouter import OpenRouterClient, OpenRouterError, media_location
 from trove_provider_openrouter.client import MAX_PROVIDER_RESPONSE_BYTES
 

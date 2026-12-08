@@ -3,7 +3,7 @@ from trove_decision_openrouter import (
     DecisionProviderError,
     OpenRouterCompleter,
 )
-from trove_perkeep import (
+from trove_decisions import (
     DecisionModelInput,
     DecisionModelOutput,
     DocumentPart,

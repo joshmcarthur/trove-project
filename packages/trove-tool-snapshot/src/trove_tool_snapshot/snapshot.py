@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
-from trove_perkeep import Tool, ToolBlob, ToolInput, ToolOutput
+from trove_decisions import Tool, ToolBlob, ToolInput, ToolOutput
 
 MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024
 

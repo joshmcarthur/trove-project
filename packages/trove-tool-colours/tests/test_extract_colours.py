@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 from PIL import Image, UnidentifiedImageError
-from trove_perkeep import Policy, RecordContext, run_tools
+from trove_decisions import Policy, run_tools
+from trove_perkeep import RecordContext
 from trove_tool_colours import EXTRACT_COLOURS, ColourResult, Options
 
 HEIC = Path(__file__).resolve().parents[3] / "tests/fixtures/tiny.heic"
@@ -247,7 +248,7 @@ def test_tool_runs_through_run_tools_and_output_is_deterministic():
     assert second.status == "reused" and len(client.claims) == 1
 
 
-def test_package_imports_only_trove_perkeep_from_trove():
+def test_package_imports_only_trove_decisions_from_trove():
     source = Path(__file__).resolve().parents[1] / "src" / "trove_tool_colours"
     imported = set()
     for path in source.glob("*.py"):
@@ -262,4 +263,4 @@ def test_package_imports_only_trove_perkeep_from_trove():
         for name in imported
         if name.split(".")[0].startswith("trove")
     }
-    assert trove == {"trove_perkeep"}
+    assert trove == {"trove_decisions"}

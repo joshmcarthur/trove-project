@@ -7,13 +7,7 @@ from pathlib import Path
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
-from trove_perkeep import (
-    ImagePart,
-    TextPart,
-    Tool,
-    ToolInput,
-    VideoPart,
-)
+from trove_decisions import ImagePart, TextPart, Tool, ToolInput, VideoPart
 from trove_provider_openrouter import (
     OpenRouterClient,
     response_diagnostics,

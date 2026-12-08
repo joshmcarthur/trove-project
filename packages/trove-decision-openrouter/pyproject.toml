@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "OpenRouter and OpenAI-compatible decision provider for Trove"
 requires-python = ">=3.13"
 dependencies = [
-    "trove-perkeep",
+    "trove-decisions",
     "trove-provider-openrouter",
 ]
 
@@ -18,5 +18,5 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "trove_decision_openrouter"
 
-[project.entry-points."trove.decision_providers"]
+[project.entry-points."trove.decisions.providers"]
 openrouter = "trove_decision_openrouter:OpenRouterCompleter"

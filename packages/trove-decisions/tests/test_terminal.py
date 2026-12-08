@@ -3,18 +3,10 @@ import json
 
 import pytest
 from pydantic import BaseModel
-from trove_perkeep import (
-    Decision,
-    PerkeepError,
-    Policy,
-    RecordContext,
-    Tool,
-    recover_seen,
-    run_tools,
-    settle,
-)
-from trove_perkeep.terminal import MAX_DECISION_BYTES
-from trove_perkeep.tool_run import ToolRun
+from trove_decisions import Decision, Policy, Tool, recover_seen, run_tools, settle
+from trove_decisions.terminal import MAX_DECISION_BYTES
+from trove_decisions.tool_run import ToolRun
+from trove_perkeep import PerkeepError, RecordContext
 
 REF = "sha224-02cde2564993f77c8771ebd07c2c0835a9b02177cbe99c35c4288176"
 FILE_REF = "sha224-094d1b0ab257bf455ea50f6b7d15d83c320303aee052343aa4541245"
@@ -442,7 +434,7 @@ def test_invalid_model_or_cost_is_rejected_before_any_claim(bad):
 
 
 def test_terminal_claim_publishes_declared_dependency_versions(monkeypatch):
-    from trove_perkeep import decision
+    from trove_decisions import decision
 
     monkeypatch.setattr(decision, "version", lambda name: "13.0.0")
     tool = Tool(

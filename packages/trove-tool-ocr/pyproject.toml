@@ -8,7 +8,7 @@ dependencies = [
     "pillow-heif==1.9.0",
     "pypdfium2>=5",
     "pytesseract>=0.3.13",
-    "trove-perkeep",
+    "trove-decisions",
 ]
 
 [external]
@@ -27,5 +27,5 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "trove_tool_ocr"
 
-[project.entry-points."trove.tools"]
+[project.entry-points."trove.decisions.tools"]
 ocr = "trove_tool_ocr:OCR"

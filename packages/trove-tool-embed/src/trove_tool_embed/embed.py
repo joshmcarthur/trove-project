@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from trove_perkeep import Tool, ToolBlob, ToolInput, ToolOutput
+from trove_decisions import Tool, ToolBlob, ToolInput, ToolOutput
 from trove_provider_openrouter import (
     OpenRouterClient,
     usage_cost,

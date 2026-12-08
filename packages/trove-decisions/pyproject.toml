@@ -1,0 +1,16 @@
+[project]
+name = "trove-decisions"
+version = "0.1.0"
+description = "Policy decision runtime, tool runs and extension points for Trove"
+requires-python = ">=3.13"
+dependencies = ["pydantic>=2.14", "trove-perkeep"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.scripts]
+trove-perkeep-runtime = "trove_decisions.runtime:main"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"

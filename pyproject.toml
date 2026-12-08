@@ -5,7 +5,7 @@ description = "Self-hosted collector: typed, linked, searchable items"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "trove-perkeep",
+    "trove-decisions",
     "trove-tool-colours",
     "trove-tool-crop",
     "trove-tool-document",
@@ -26,6 +26,7 @@ openrouter = [
 dev = [
     "ruff",
     "pytest",
+    "trove-decisions",
     "trove-perkeep",
     "trove-decision-openrouter",
     "trove-provider-openrouter",
@@ -42,6 +43,7 @@ dev = [
 ]
 
 [tool.uv.sources]
+trove-decisions = { workspace = true }
 trove-perkeep = { workspace = true }
 trove-decision-openrouter = { workspace = true }
 trove-provider-openrouter = { workspace = true }
@@ -71,3 +73,4 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages"]
+markers = ["perkeep: needs the Perkeep sidecar; runs only with TROVE_TEST_PERKEEP=1"]

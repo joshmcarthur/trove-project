@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     "Pillow==13.0.0",
     "pillow-heif==1.9.0",
-    "trove-perkeep",
+    "trove-decisions",
 ]
 
 [dependency-groups]
@@ -19,5 +19,5 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "trove_tool_crop"
 
-[project.entry-points."trove.tools"]
+[project.entry-points."trove.decisions.tools"]
 crop_region = "trove_tool_crop:CROP_REGION"
