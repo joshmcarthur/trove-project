@@ -1,19 +1,13 @@
-import base64
 import hashlib
 import json
-import os
 import secrets
 import socket
-import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
 from trove_perkeep import (
@@ -26,74 +20,19 @@ from trove_perkeep import (
     pending_refs,
 )
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("TROVE_TEST_PERKEEP") != "1",
-    reason="set TROVE_TEST_PERKEEP=1 to test against the Perkeep sidecar",
-)
+pytestmark = pytest.mark.perkeep
 
-# Every request goes through the production sidecar proxy (#268).
-COMPOSE_FILE = Path(__file__).resolve().parents[3] / "deploy/perkeep/compose.yaml"
-PASSWORD_FILE = "/var/lib/perkeep/.config/perkeep/owner-password"
 WEBSOCKET = "/my-search/camli/search/ws"
 
 
-def _compose(project: str, *args: str, check: bool = True) -> str:
-    result = subprocess.run(
-        ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), *args],
-        env={**os.environ, "TROVE_PERKEEP_PORT": "0"},
-        text=True,
-        capture_output=True,
-        timeout=600,
-    )
-    if check and result.returncode:
-        raise AssertionError(f"compose {args[0]} failed\n{result.stderr}")
-    return result.stdout.strip()
-
-
-@dataclass
-class Sidecar:
-    project: str
-    host: str = ""
-    port: int = 0
-    password: str = ""
-
-    @property
-    def origin(self) -> str:
-        return f"http://{self.host}:{self.port}"
-
-    def up(self) -> None:
-        try:
-            _compose(self.project, "up", "--detach", "--wait")
-        except AssertionError as error:
-            logs = _compose(self.project, "logs", "--no-color", check=False)
-            raise AssertionError(f"{error}\n{logs}") from None
-        host, port = _compose(self.project, "port", "proxy", "8080").rsplit(":", 1)
-        self.host, self.port = host, int(port)
-        self.password = _compose(
-            self.project, "exec", "-T", "perkeep", "cat", PASSWORD_FILE
-        )
-
-    def down(self, *args: str, check: bool = True) -> None:
-        _compose(self.project, "down", *args, check=check)
-
-    def authorization(self) -> str:
-        token = base64.b64encode(f"owner:{self.password}".encode()).decode()
-        return f"Basic {token}"
-
-
-@pytest.fixture(scope="module")
-def sidecar() -> Iterator[Sidecar]:
-    stack = Sidecar(f"trove-perkeep-contract-{secrets.token_hex(6)}")
-    try:
-        stack.up()
-        yield stack
-    finally:
-        stack.down("--volumes", check=False)
+@pytest.fixture
+def sidecar(perkeep_sidecar):
+    return perkeep_sidecar
 
 
 @pytest.fixture
-def client(sidecar) -> PerkeepClient:
-    return PerkeepClient(sidecar.origin, "owner", sidecar.password, timeout=10)
+def client(perkeep_client):
+    return perkeep_client
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -101,7 +40,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _http(sidecar: Sidecar, path: str, data: bytes | None = None, auth: bool = True):
+def _http(sidecar, path: str, data: bytes | None = None, auth: bool = True):
     headers = {"Authorization": sidecar.authorization()} if auth else {}
     request = urllib.request.Request(sidecar.origin + path, data, headers)
     try:
@@ -111,7 +50,7 @@ def _http(sidecar: Sidecar, path: str, data: bytes | None = None, auth: bool = T
         return error.code, error.headers
 
 
-def _upgrade(sidecar: Sidecar, auth: bool = True) -> str:
+def _upgrade(sidecar, auth: bool = True) -> str:
     host = f"perkeep.test:{sidecar.port}"
     lines = [
         f"GET {WEBSOCKET} HTTP/1.1",

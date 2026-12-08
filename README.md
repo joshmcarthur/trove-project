@@ -44,6 +44,10 @@ uv run --all-extras pytest
 uv run zensical build
 ```
 
+Tests that need a real Perkeep carry the `perkeep` marker and run only with
+`TROVE_TEST_PERKEEP=1` (needs Docker). Without it they are skipped and pytest
+prints a warning that the full suite did not run.
+
 Perkeep contract and container tests:
 
 ```bash

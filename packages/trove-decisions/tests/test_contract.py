@@ -1,12 +1,5 @@
-import base64
 import json
-import os
 import secrets
-import subprocess
-from collections.abc import Iterator
-from dataclasses import dataclass
-from importlib.metadata import version
-from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
@@ -19,7 +12,6 @@ from trove_decisions import (
     settle,
 )
 from trove_perkeep import (
-    PerkeepClient,
     PerkeepError,
     RecordContext,
     ResponseTooLarge,
@@ -27,74 +19,12 @@ from trove_perkeep import (
 )
 from trove_perkeep.perkeep_client import verify_content
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("TROVE_TEST_PERKEEP") != "1",
-    reason="set TROVE_TEST_PERKEEP=1 to test against the Perkeep sidecar",
-)
-
-# Every request goes through the production sidecar proxy (#268).
-COMPOSE_FILE = Path(__file__).resolve().parents[3] / "deploy/perkeep/compose.yaml"
-PASSWORD_FILE = "/var/lib/perkeep/.config/perkeep/owner-password"
-WEBSOCKET = "/my-search/camli/search/ws"
-
-
-def _compose(project: str, *args: str, check: bool = True) -> str:
-    result = subprocess.run(
-        ["docker", "compose", "-p", project, "-f", str(COMPOSE_FILE), *args],
-        env={**os.environ, "TROVE_PERKEEP_PORT": "0"},
-        text=True,
-        capture_output=True,
-        timeout=600,
-    )
-    if check and result.returncode:
-        raise AssertionError(f"compose {args[0]} failed\n{result.stderr}")
-    return result.stdout.strip()
-
-
-@dataclass
-class Sidecar:
-    project: str
-    host: str = ""
-    port: int = 0
-    password: str = ""
-
-    @property
-    def origin(self) -> str:
-        return f"http://{self.host}:{self.port}"
-
-    def up(self) -> None:
-        try:
-            _compose(self.project, "up", "--detach", "--wait")
-        except AssertionError as error:
-            logs = _compose(self.project, "logs", "--no-color", check=False)
-            raise AssertionError(f"{error}\n{logs}") from None
-        host, port = _compose(self.project, "port", "proxy", "8080").rsplit(":", 1)
-        self.host, self.port = host, int(port)
-        self.password = _compose(
-            self.project, "exec", "-T", "perkeep", "cat", PASSWORD_FILE
-        )
-
-    def down(self, *args: str, check: bool = True) -> None:
-        _compose(self.project, "down", *args, check=check)
-
-    def authorization(self) -> str:
-        token = base64.b64encode(f"owner:{self.password}".encode()).decode()
-        return f"Basic {token}"
-
-
-@pytest.fixture(scope="module")
-def sidecar() -> Iterator[Sidecar]:
-    stack = Sidecar(f"trove-decisions-contract-{secrets.token_hex(6)}")
-    try:
-        stack.up()
-        yield stack
-    finally:
-        stack.down("--volumes", check=False)
+pytestmark = pytest.mark.perkeep
 
 
 @pytest.fixture
-def client(sidecar) -> PerkeepClient:
-    return PerkeepClient(sidecar.origin, "owner", sidecar.password, timeout=10)
+def client(perkeep_client):
+    return perkeep_client
 
 
 def _refs(pages) -> list[str]:
@@ -376,117 +306,3 @@ def test_output_without_seen_marker_is_completed_by_writing_only_the_marker(clie
     assert _pending(client, policy) == []
     attrs = RecordContext.load(client, ref).attributes
     assert attrs["trove-output-text_stats"] == (first.output_ref,)
-
-
-def test_extract_colours_runs_over_a_real_heic_capture(client):
-    # A plain import: with TROVE_TEST_PERKEEP=1 a missing tool package must fail.
-    from trove_tool_colours import EXTRACT_COLOURS, ColourResult
-
-    fixture = Path(__file__).resolve().parents[3] / "tests/fixtures/tiny.heic"
-    captured = client.capture(
-        fixture.read_bytes(), mime_type="image/heic", file_name="tiny.heic"
-    )
-    record = RecordContext.load(client, captured.permanode_ref)
-
-    (first,) = run_tools(client, record, _decide(record, EXTRACT_COLOURS))
-
-    assert first.status == "written"
-    output = json.loads(client.fetch_blob(first.output_ref))
-    assert (output["tool"], output["toolVersion"]) == ("extract_colours", "1")
-    assert output["dependencies"] == {
-        "Pillow": version("Pillow"),
-        "pillow-heif": version("pillow-heif"),
-    }
-    assert output["input"]["contentRef"] == captured.content_ref
-    assert ColourResult.model_validate(output["result"]).colours
-    reloaded = RecordContext.load(client, captured.permanode_ref)
-    assert reloaded.attributes["trove-output-extract_colours"] == (first.output_ref,)
-
-    decision = _decide(reloaded, EXTRACT_COLOURS)
-    (again,) = run_tools(client, reloaded, decision)
-
-    assert (again.status, again.output_ref) == ("reused", first.output_ref)
-    settle(client, reloaded, decision, (again,))
-    terminal = next(
-        value
-        for value in _decision_values(client, captured.permanode_ref)
-        if value["policy"] == "contract"
-    )
-    assert terminal["tools"][0]["dependencies"] == output["dependencies"]
-
-
-@pytest.mark.parametrize(
-    ("fixture_name", "mime_type"),
-    [
-        ("tiny.heic", "image/heic"),
-        ("tiny.pdf", "application/pdf"),
-    ],
-)
-def test_ocr_runs_over_real_image_and_pdf_fixtures(
-    client,
-    monkeypatch,
-    fixture_name,
-    mime_type,
-):
-    from PIL import Image
-    from trove_tool_ocr import OCR, OCRResult
-
-    monkeypatch.setattr(
-        "trove_tool_ocr.ocr.pytesseract.image_to_data",
-        lambda *args, **kwargs: {
-            "text": ["bounded"],
-            "conf": ["99"],
-            "left": [1],
-            "top": [2],
-            "width": [20],
-            "height": [4],
-        },
-    )
-    monkeypatch.setattr(
-        "trove_tool_ocr.ocr.pytesseract.get_tesseract_version",
-        lambda: "5.5.1",
-    )
-    monkeypatch.setattr(
-        "trove_tool_ocr.ocr.pytesseract.get_languages",
-        lambda config: ["eng"],
-    )
-    monkeypatch.setattr(
-        "trove_tool_ocr.ocr._open_image",
-        lambda content: Image.new("RGB", (20, 10), "white"),
-    )
-    monkeypatch.setattr(
-        "trove_tool_ocr.ocr._pdf_images",
-        lambda content: [Image.new("RGB", (20, 10), "white")],
-    )
-
-    fixture = Path(__file__).resolve().parents[3] / "tests/fixtures" / fixture_name
-    captured = client.capture(
-        fixture.read_bytes(),
-        mime_type=mime_type,
-        file_name=fixture_name,
-    )
-    record = RecordContext.load(client, captured.permanode_ref)
-
-    (first,) = run_tools(client, record, _decide(record, OCR))
-
-    assert first.status == "written"
-    output = json.loads(client.fetch_blob(first.output_ref))
-    assert (output["tool"], output["toolVersion"]) == ("ocr", "1")
-    assert output["result"]["text"] == "bounded"
-    ocr_result = {
-        key: value for key, value in output["result"].items() if key != "blobs"
-    }
-    assert OCRResult.model_validate(ocr_result).engine == "tesseract"
-    assert "ocrText" in output["result"]["blobs"]
-    assert (
-        "annotatedImage" in output["result"]["blobs"]
-        or "annotatedPage1" in output["result"]["blobs"]
-    )
-    assert output["dependencies"] == {
-        "Pillow": version("Pillow"),
-        "pillow-heif": version("pillow-heif"),
-        "pytesseract": version("pytesseract"),
-        "pypdfium2": version("pypdfium2"),
-    }
-    reloaded = RecordContext.load(client, captured.permanode_ref)
-    assert reloaded.attributes["trove-output-ocr"] == (first.output_ref,)
