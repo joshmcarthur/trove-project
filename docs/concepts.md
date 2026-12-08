@@ -13,6 +13,22 @@ Claims are signed Perkeep attributes. Trove uses multi-valued claims for
 `trove-decision` and `trove-seen`. Duplicate claims are allowed only when
 resolved state remains stable and provenance explains each copy.
 
+## Plugins
+
+The `trove-perkeep` core owns the node monitor and the plugin interface. The
+`trove-perkeep-runtime` script opens one Perkeep watch per distinct query and
+delivers each record that enters a query's result set to the plugins that
+subscribed to it. A plugin is a `Plugin` object declared under the
+`trove.plugins` entry-point group. It can add CLI flags, stay inert when it is
+not configured, and declare subscribers (a query plus `handle` and `removed`
+callbacks) and services. A `fatal` subscriber's error restarts the monitor, as a
+decision error does. Any other subscriber's error is logged and its batch is
+retried. `trove-decisions` is the first plugin.
+
+A watch reports records entering or leaving a result set, not attribute
+changes on a record that stays in it. A `removed` callback can also miss refs
+when the monitor restarts, so a plugin must not rely on it alone.
+
 ## Tools
 
 Tools belong to decisions. The `trove-decisions` package owns the tool
