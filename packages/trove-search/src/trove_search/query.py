@@ -56,14 +56,16 @@ Mode = Literal["lexical", "semantic", "hybrid"]
 @dataclass(frozen=True)
 class Chunk:
     id: str
-    source: str
     start: int
     end: int
 
 
 @dataclass(frozen=True)
 class Match:
-    """One record's best evidence from one ranked list."""
+    """One record's best evidence from one ranked list.
+
+    A semantic match always has a ``chunk``. A lexical match never does.
+    """
 
     rank: int
     source: str
@@ -402,13 +404,13 @@ def _hit(
         matches.append(
             {"type": "lexical", "source": lexical.source, "snippet": lexical.text}
         )
-    if semantic and semantic.chunk:
+    if semantic:
         matches.append(
             {
                 "type": "semantic",
                 "chunk": {
                     "id": semantic.chunk.id,
-                    "source": semantic.chunk.source,
+                    "source": semantic.source,
                     "start": semantic.chunk.start,
                     "end": semantic.chunk.end,
                 },
@@ -499,7 +501,7 @@ def _knn(
                 len(found) + 1,
                 source,
                 preview[:SNIPPET_CHARS],
-                Chunk(chunk_id, source, start, end),
+                Chunk(chunk_id, start, end),
             )
     return found
 
