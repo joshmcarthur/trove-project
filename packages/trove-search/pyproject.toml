@@ -4,9 +4,11 @@ version = "0.1.0"
 description = "Disposable SQLite embedding index kept by a Trove plugin"
 requires-python = ">=3.13"
 dependencies = [
+    "pydantic>=2.14",
     "sqlite-vec>=0.1,<0.2",
     "trove-decisions",
     "trove-perkeep",
+    "trove-provider-openrouter",
     "trove-tool-embed",
 ]
 

@@ -4,7 +4,7 @@ import os
 import signal
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -262,9 +262,15 @@ def parse_args(
     return args
 
 
-def main(argv: list[str] | None = None) -> None:
-    plugins = load_plugins()
-    args = parse_args(plugins, argv)
+def client_factory(
+    args: argparse.Namespace, timeout: float | None = None
+) -> Callable[[], PerkeepClient]:
+    """Return a function that builds a Perkeep client from parsed arguments.
+
+    The password file is read on each call, so a rotated password applies on the
+    next client. ``timeout`` overrides ``--timeout`` for callers that need a
+    shorter bound.
+    """
 
     def make_client() -> PerkeepClient:
         password = args.password
@@ -276,11 +282,18 @@ def main(argv: list[str] | None = None) -> None:
             args.origin,
             args.username,
             password,
-            timeout=args.timeout,
+            timeout=args.timeout if timeout is None else timeout,
         )
 
+    return make_client
+
+
+def main(argv: list[str] | None = None) -> None:
+    plugins = load_plugins()
+    args = parse_args(plugins, argv)
+
     monitor = Monitor(
-        make_client,
+        client_factory(args),
         plugins,
         args,
         poll=min(args.timeout, 1.0),
