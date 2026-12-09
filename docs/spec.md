@@ -54,6 +54,9 @@ content-required tool fails explicitly for that record.
 
 Tools receive bounded content and must publish deterministic JSON results.
 
+The `trove-perkeep-runtime` monitor loads plugins from the `trove.plugins` entry-point
+group. Decisions is one of them. See `docs/concepts.md`.
+
 Tool entries are discovered from the `trove.decisions.tools` Python package entry-point
 group. A derived image can add a tool package without changing core package
 source.

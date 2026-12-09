@@ -25,7 +25,7 @@ ingest service and has no public route or Trove auth server.
 
 ## Derived tools
 
-Core images contain only `trove-decisions`, `trove-perkeep` and the `trove-perkeep-runtime` script.
+Core images contain only `trove-decisions`, `trove-perkeep` and the `trove-perkeep-runtime` script. `trove-perkeep` owns the script and the `trove.plugins` interface. `trove-decisions` is its first plugin.
 Derived images add one or more tool packages:
 
 - `trove-tool-colours`: `extract_colours@1`.

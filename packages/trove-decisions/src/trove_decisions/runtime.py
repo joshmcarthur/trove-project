@@ -1,18 +1,19 @@
 import argparse
 import json
 import os
-import signal
-import sys
-import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
-from trove_perkeep.pending_search import PendingSearchWatch
-from trove_perkeep.perkeep_client import PerkeepClient
-from trove_perkeep.perkeep_error import PerkeepError
-from trove_perkeep.record_context import RecordContext
+from trove_perkeep import (
+    PerkeepClient,
+    PerkeepError,
+    Plugin,
+    RecordContext,
+    Subscriber,
+    pending_query,
+)
 
 from .decision import (
     DecisionError,
@@ -28,14 +29,6 @@ CORE_POLICY = "trove-core"
 CORE_POLICY_VERSION = "1"
 DECISION_POLICY = "trove-decisions"
 DECISION_POLICY_VERSION = "1"
-READY_FILE = Path("/tmp/trove-perkeep-ready")
-
-
-def _clear_ready() -> None:
-    try:
-        READY_FILE.unlink()
-    except FileNotFoundError:
-        pass
 
 
 def core_policy() -> Policy:
@@ -100,34 +93,27 @@ def process_records(
     return skipped, processed
 
 
-def _environment(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="trove-perkeep-runtime")
-    parser.add_argument(
-        "--origin",
-        default=os.environ.get("TROVE_PERKEEP_ORIGIN"),
-    )
-    parser.add_argument(
-        "--username",
-        default=os.environ.get("TROVE_PERKEEP_USERNAME", "owner"),
-    )
-    parser.add_argument(
-        "--password",
-        default=os.environ.get("TROVE_PERKEEP_PASSWORD"),
-    )
-    parser.add_argument(
-        "--password-file",
-        default=os.environ.get("TROVE_PERKEEP_PASSWORD_FILE"),
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=os.environ.get("TROVE_PERKEEP_LIMIT"),
-    )
-    parser.add_argument(
-        "--timeout",
-        type=float,
-        default=os.environ.get("TROVE_PERKEEP_TIMEOUT", "30"),
-    )
+def _json_object(value: str) -> dict[str, Any]:
+    try:
+        options = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise argparse.ArgumentTypeError(f"is not valid JSON: {error.msg}") from error
+    if not isinstance(options, dict):
+        raise argparse.ArgumentTypeError("must be a JSON object")
+    return options
+
+
+def _timeout(value: str) -> float:
+    try:
+        timeout = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a number") from error
+    if timeout < 1:
+        raise argparse.ArgumentTypeError("must be at least 1 second")
+    return timeout
+
+
+def configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--decision-provider",
         default=os.environ.get("TROVE_DECISION_PROVIDER"),
@@ -146,6 +132,7 @@ def _environment(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--decision-options",
+        type=_json_object,
         default=os.environ.get("TROVE_DECISION_OPTIONS", "{}"),
     )
     parser.add_argument(
@@ -154,18 +141,13 @@ def _environment(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--decision-timeout",
-        type=float,
+        type=_timeout,
         default=os.environ.get("TROVE_DECISION_TIMEOUT", "30"),
     )
-    args = parser.parse_args(argv)
-    if not args.origin:
-        parser.error("--origin or TROVE_PERKEEP_ORIGIN is required")
-    if not args.password and not args.password_file:
-        parser.error("--password or TROVE_PERKEEP_PASSWORD is required")
-    if args.limit is not None and args.limit < 1:
-        parser.error("--limit must be a positive integer")
-    if args.timeout < 1:
-        parser.error("--timeout must be at least 1 second")
+
+
+def _enabled(args: argparse.Namespace) -> bool:
+    """Reject partial model configuration. Decisions always run."""
     configured = any(
         (
             args.decision_provider,
@@ -177,31 +159,23 @@ def _environment(argv: list[str] | None = None) -> argparse.Namespace:
     )
     if configured:
         if not args.decision_provider:
-            parser.error(
+            raise ValueError(
                 "--decision-provider is required when model decisions are enabled"
             )
         if not args.decision_model:
-            parser.error(
+            raise ValueError(
                 "--decision-model is required when model decisions are enabled"
             )
         if not args.decision_api_key and not args.decision_api_key_file:
-            parser.error(
+            raise ValueError(
                 "an API key or API key file is required when model decisions "
                 "are enabled"
             )
         if args.decision_api_key and args.decision_api_key_file:
-            parser.error(
+            raise ValueError(
                 "set only one of --decision-api-key and --decision-api-key-file"
             )
-    try:
-        args.decision_options = json.loads(args.decision_options)
-    except json.JSONDecodeError as error:
-        parser.error(f"--decision-options is not valid JSON: {error.msg}")
-    if not isinstance(args.decision_options, dict):
-        parser.error("--decision-options must be a JSON object")
-    if args.decision_timeout < 1:
-        parser.error("--decision-timeout must be at least 1 second")
-    return args
+    return True
 
 
 def discover_decision_provider(name: str) -> type:
@@ -243,60 +217,31 @@ def _decision_model(args: argparse.Namespace) -> DecisionModel | None:
     return DecisionModel(configured_provider, configured_model, completer)
 
 
-def main(argv: list[str] | None = None) -> None:
-    args = _environment(argv)
-    stop = False
-    _clear_ready()
+def _subscribers(args: argparse.Namespace) -> tuple[Subscriber, ...]:
+    model = _decision_model(args)
+    policy = decision_policy() if model is not None else core_policy()
 
-    def request_stop(_signum: int, _frame: object) -> None:
-        nonlocal stop
-        stop = True
-        _clear_ready()
-
-    signal.signal(signal.SIGTERM, request_stop)
-    signal.signal(signal.SIGINT, request_stop)
-
-    while not stop:
+    def handle(client: PerkeepClient, records: Sequence[RecordContext]) -> None:
         try:
-            password = args.password
-            if args.password_file:
-                password = Path(args.password_file).read_text(encoding="utf-8").strip()
-                if not password:
-                    raise OSError("Perkeep password file is empty")
-            client = PerkeepClient(
-                args.origin,
-                args.username,
-                password,
-                timeout=args.timeout,
-            )
-            model = _decision_model(args)
-            policy = decision_policy() if model is not None else core_policy()
-            with PendingSearchWatch(
-                client,
-                policy.identity,
-                limit=args.limit,
-            ) as pending:
-                process_records(client, pending.start(), model=model, policy=policy)
-                READY_FILE.touch()
-                while not stop:
-                    try:
-                        process_records(
-                            client,
-                            pending.receive(timeout=min(args.timeout, 1.0)),
-                            model=model,
-                            policy=policy,
-                        )
-                    except TimeoutError:
-                        continue
-        except (
-            DecisionError,
-            PerkeepError,
-            OSError,
-            RuntimeError,
-            TimeoutError,
-        ) as error:
-            print(f"trove-perkeep-runtime: {error}", file=sys.stderr, flush=True)
-            _clear_ready()
-            if stop:
-                break
-            time.sleep(1)
+            process_records(client, records, model=model, policy=policy)
+        except DecisionError as error:
+            raise RuntimeError(str(error)) from error
+
+    return (
+        Subscriber(
+            "decisions",
+            pending_query(policy.identity, args.limit),
+            handle,
+            lambda _refs: None,
+            fatal=True,
+        ),
+    )
+
+
+plugin = Plugin(
+    "decisions",
+    "1",
+    subscribers=_subscribers,
+    enabled=_enabled,
+    configure=configure,
+)

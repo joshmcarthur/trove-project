@@ -8,8 +8,8 @@ dependencies = ["pydantic>=2.14", "trove-perkeep"]
 [dependency-groups]
 dev = ["pytest"]
 
-[project.scripts]
-trove-perkeep-runtime = "trove_decisions.runtime:main"
+[project.entry-points."trove.plugins"]
+decisions = "trove_decisions.runtime:plugin"
 
 [build-system]
 requires = ["uv_build>=0.9.4,<0.12"]

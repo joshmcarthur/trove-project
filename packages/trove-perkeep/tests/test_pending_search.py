@@ -4,6 +4,7 @@ import pytest
 from trove_perkeep import (
     PendingSearchWatch,
     PerkeepError,
+    RecordContext,
     considered_refs,
     pending_query,
     pending_refs,
@@ -255,3 +256,49 @@ def test_considered_refs_include_seen_records_once_across_pages():
 def test_considered_refs_reject_invalid_limit(limit):
     with pytest.raises(ValueError, match="limit"):
         list(considered_refs(SearchClient([]), limit=limit))
+
+
+def _fake_load(monkeypatch):
+    monkeypatch.setattr(
+        RecordContext,
+        "load",
+        classmethod(lambda cls, client, ref: type("Context", (), {"ref": ref})()),
+    )
+
+
+def test_pending_search_watch_serves_any_query_and_reports_removed_refs(
+    monkeypatch,
+):
+    _fake_load(monkeypatch)
+    refs = ["sha224-" + c * 56 for c in "ab"]
+    query = {"constraint": {"permanode": {"attr": "x", "value": "y"}}}
+    client = SearchClient([{"blobs": [{"blob": ref} for ref in refs]}])
+    watched = []
+    client.watch = lambda tag, wanted: watched.append(wanted) or FakeWatch([])
+    pending = PendingSearchWatch(client, query=query)
+
+    assert [c.ref for c in pending.start()] == refs
+    client.pages = [{"blobs": [{"blob": refs[0]}]}]
+    assert pending.resync() == []
+    assert pending.take_removed() == {refs[1]}
+    assert pending.take_removed() == set()
+    assert pending.refs == {refs[0]}
+    assert client.queries == [query, query]
+    assert watched == [query]
+
+
+def test_pending_search_watch_reconnect_reports_refs_that_left_during_outage(
+    monkeypatch,
+):
+    _fake_load(monkeypatch)
+    refs = ["sha224-" + c * 56 for c in "ab"]
+    client = SearchClient([{"blobs": [{"blob": ref} for ref in refs]}])
+    client.watch = lambda tag, query: FakeWatch([])
+    pending = PendingSearchWatch(client, "policy@1")
+    pending.start()
+    client.pages = [{"blobs": [{"blob": refs[0]}]}]
+
+    redelivered = pending.reconnect()
+
+    assert [c.ref for c in redelivered] == [refs[0]]
+    assert pending.take_removed() == {refs[1]}

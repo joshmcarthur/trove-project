@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from .perkeep_client import PerkeepClient
@@ -51,8 +51,13 @@ def pending_refs(
     limit: int | None = None,
 ) -> Iterator[str]:
     """Yield each unique pending permanode ref across all search pages."""
+    yield from query_refs(client, pending_query(policy_identity, limit))
+
+
+def query_refs(client: PerkeepClient, query: dict[str, Any]) -> Iterator[str]:
+    """Yield each unique permanode ref across all pages of a search."""
     seen: set[str] = set()
-    for page in client.search_pages(pending_query(policy_identity, limit)):
+    for page in client.search_pages(query):
         blobs = page.get("blobs")
         if not isinstance(blobs, list):
             continue
@@ -110,16 +115,24 @@ def pending_watch(
 
 
 class PendingSearchWatch:
-    """Wake-only pending search subscription with authoritative resync."""
+    """Wake-only search subscription with authoritative resync.
+
+    Watches the pending query for ``policy_identity``, or any other search when
+    ``query`` is given.
+    """
 
     def __init__(
         self,
         client: PerkeepClient,
-        policy_identity: str,
+        policy_identity: str | None = None,
         limit: int | None = None,
         tag: str = "pending",
+        *,
+        query: dict[str, Any] | None = None,
     ) -> None:
         self._client = client
+        self._query = query
+        self._removed: set[str] = set()
         self._policy_identity = policy_identity
         self._limit = limit
         self._tag = tag
@@ -136,12 +149,7 @@ class PendingSearchWatch:
     def start(self) -> list[RecordContext]:
         """Open the watch and resync from the authoritative search."""
         if self._watch is None:
-            self._watch = pending_watch(
-                self._client,
-                self._policy_identity,
-                self._limit,
-                self._tag,
-            )
+            self._watch = self._open()
         try:
             return self._resync()
         except Exception:
@@ -173,19 +181,42 @@ class PendingSearchWatch:
 
     def reconnect(self) -> list[RecordContext]:
         """Reconnect and immediately replace watch state with a fresh search."""
+        previous = set(self._active_refs)
         self.close()
-        self._active_refs = set()
-        self._watch = pending_watch(
-            self._client,
-            self._policy_identity,
-            self._limit,
-            self._tag,
-        )
+        self._watch = self._open()
+        try:
+            return self._resync(previous)
+        except Exception:
+            self.close()
+            raise
+
+    def resync(self) -> list[RecordContext]:
+        """Search again without waiting for a wake-up."""
         try:
             return self._resync()
         except Exception:
             self.close()
             raise
+
+    @property
+    def refs(self) -> frozenset[str]:
+        """The refs currently in the result set."""
+        return frozenset(self._active_refs)
+
+    def take_removed(self) -> set[str]:
+        """Return the refs that left the result set since the last call."""
+        removed, self._removed = self._removed, set()
+        return removed
+
+    def load(self, refs: Iterable[str]) -> list[RecordContext]:
+        """Load records for refs already in the set, skipping malformed ones."""
+        contexts: list[RecordContext] = []
+        for ref in refs:
+            try:
+                contexts.append(RecordContext.load(self._client, ref))
+            except RecordShapeError:
+                continue
+        return contexts
 
     def close(self) -> None:
         if self._watch is not None:
@@ -193,11 +224,25 @@ class PendingSearchWatch:
             self._watch = None
         self._active_refs = set()
 
-    def _resync(self) -> list[RecordContext]:
-        ordered_refs = list(
-            pending_refs(self._client, self._policy_identity, self._limit)
-        )
+    def _open(self) -> SearchWatch:
+        if self._query is None:
+            return pending_watch(
+                self._client,
+                self._policy_identity,
+                self._limit,
+                self._tag,
+            )
+        return self._client.watch(self._tag, self._query)
+
+    def _resync(self, previous: set[str] | None = None) -> list[RecordContext]:
+        if self._query is None:
+            ordered_refs = list(
+                pending_refs(self._client, self._policy_identity, self._limit)
+            )
+        else:
+            ordered_refs = list(query_refs(self._client, self._query))
         refs = set(ordered_refs)
+        self._removed |= (self._active_refs if previous is None else previous) - refs
         changed_refs = refs - self._active_refs
         contexts: list[RecordContext] = []
         loaded_refs: set[str] = set()
