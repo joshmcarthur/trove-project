@@ -4,7 +4,11 @@ from pathlib import Path
 
 import sqlite_vec
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+
+class IndexUnavailableError(RuntimeError):
+    """The index file is missing, unreadable, or for another schema or model."""
 
 
 class DimensionMismatchError(ValueError):
@@ -41,6 +45,33 @@ def create_tables(conn: sqlite3.Connection) -> None:
         "source TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, "
         "preview TEXT NOT NULL)"
     )
+    # The searchable text of each source. FTS5 indexes it as external content, so
+    # the triggers keep the index in step. Never write source_text with
+    # INSERT OR REPLACE: that skips the delete trigger and corrupts the index.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS source_text("
+        "record_ref TEXT NOT NULL, source TEXT NOT NULL, text TEXT NOT NULL, "
+        "PRIMARY KEY (record_ref, source))"
+    )
+    conn.execute(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS source_fts USING fts5("
+        "text, content='source_text', content_rowid='rowid')"
+    )
+    conn.execute(
+        "CREATE TRIGGER IF NOT EXISTS source_text_ai AFTER INSERT ON source_text "
+        "BEGIN INSERT INTO source_fts(rowid, text) VALUES (new.rowid, new.text); END"
+    )
+    conn.execute(
+        "CREATE TRIGGER IF NOT EXISTS source_text_ad AFTER DELETE ON source_text "
+        "BEGIN INSERT INTO source_fts(source_fts, rowid, text) "
+        "VALUES ('delete', old.rowid, old.text); END"
+    )
+    conn.execute(
+        "CREATE TRIGGER IF NOT EXISTS source_text_au AFTER UPDATE ON source_text "
+        "BEGIN INSERT INTO source_fts(source_fts, rowid, text) "
+        "VALUES ('delete', old.rowid, old.text); "
+        "INSERT INTO source_fts(rowid, text) VALUES (new.rowid, new.text); END"
+    )
 
 
 def create_vec_table(conn: sqlite3.Connection, dimension: int) -> None:
@@ -53,6 +84,8 @@ def create_vec_table(conn: sqlite3.Connection, dimension: int) -> None:
 def reset_database(conn: sqlite3.Connection, model: str) -> None:
     """Empty the database and record the model. Rebuild means a fresh resync."""
     conn.execute("BEGIN IMMEDIATE")
+    conn.execute("DROP TABLE IF EXISTS source_fts")
+    conn.execute("DROP TABLE IF EXISTS source_text")
     conn.execute("DROP TABLE IF EXISTS vec_chunks")
     conn.execute("DROP TABLE IF EXISTS embed_chunks")
     conn.execute("DROP TABLE IF EXISTS embed_records")
@@ -126,4 +159,36 @@ def open_database(path: Path, model: str) -> sqlite3.Connection:
         if dimension_row is not None:
             create_vec_table(conn, int(dimension_row[0]))
         conn.commit()
+    return conn
+
+
+def open_readonly(path: Path, model: str) -> sqlite3.Connection:
+    """Open the index for queries only. It never creates, resets or writes.
+
+    ``mode=rw`` stops SQLite creating a missing file, and ``query_only`` stops
+    this connection writing. A read-only open would need the WAL ``-shm`` file
+    to exist already. A file for another schema or model is unavailable, not
+    reset: the writer owns the reset.
+    """
+    if not path.is_file():
+        raise IndexUnavailableError("index file is missing")
+    try:
+        conn = sqlite3.connect(
+            f"{path.resolve().as_uri()}?mode=rw", uri=True, timeout=5
+        )
+    except sqlite3.Error as error:
+        raise IndexUnavailableError("index cannot be opened") from error
+    try:
+        conn.enable_load_extension(True)
+        sqlite_vec.load(conn)
+        conn.enable_load_extension(False)
+        conn.execute("PRAGMA query_only = ON")
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        row = conn.execute("SELECT value FROM meta WHERE key = 'model'").fetchone()
+    except sqlite3.Error as error:
+        conn.close()
+        raise IndexUnavailableError("index cannot be read") from error
+    if version != SCHEMA_VERSION or row is None or row[0] != model:
+        conn.close()
+        raise IndexUnavailableError("index is for another schema or model")
     return conn

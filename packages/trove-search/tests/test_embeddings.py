@@ -4,6 +4,7 @@ import sqlite3
 import struct
 
 from trove_perkeep import RecordContext
+from trove_search.database import create_tables
 from trove_search.embed_envelope import EnvelopeStore
 from trove_search.embed_recorder import index_record, remove_records
 
@@ -24,26 +25,8 @@ def record(ref="sha224-" + "r" * 56, envelopes=(), modtime="t1"):
 
 def database():
     conn = sqlite3.connect(":memory:")
-    conn.executescript(
-        """
-        CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        CREATE TABLE embed_envelopes(
-            ref TEXT PRIMARY KEY, record_ref TEXT NOT NULL, valid INTEGER NOT NULL,
-            model TEXT, input_fingerprint TEXT, outputs_json TEXT, error TEXT
-        );
-        CREATE TABLE embed_records(
-            record_ref TEXT PRIMARY KEY, envelope_ref TEXT,
-            input_current INTEGER NOT NULL, modtime TEXT
-        );
-        CREATE TABLE embed_chunks(
-            id INTEGER PRIMARY KEY, record_ref TEXT NOT NULL,
-            envelope_ref TEXT NOT NULL, chunk_id TEXT NOT NULL,
-            source TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
-            preview TEXT NOT NULL
-        );
-        CREATE TABLE vec_chunks(rowid INTEGER PRIMARY KEY, embedding BLOB);
-        """
-    )
+    create_tables(conn)
+    conn.execute("CREATE TABLE vec_chunks(rowid INTEGER PRIMARY KEY, embedding BLOB)")
     conn.execute("INSERT INTO meta(key, value) VALUES ('model', 'google/test')")
     conn.execute("INSERT INTO meta(key, value) VALUES ('dimension', '3')")
     return conn
