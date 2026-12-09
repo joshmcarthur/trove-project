@@ -9,6 +9,8 @@ from trove_perkeep import (
     pending_query,
     pending_refs,
     pending_watch,
+    query_modtimes,
+    seen_query,
 )
 
 
@@ -302,3 +304,86 @@ def test_pending_search_watch_reconnect_reports_refs_that_left_during_outage(
 
     assert [c.ref for c in redelivered] == [refs[0]]
     assert pending.take_removed() == {refs[1]}
+
+
+def described(**mods):
+    refs = ["sha224-" + c * 56 for c in mods]
+    meta = {
+        ref: {"permanode": {"modtime": mod}}
+        for ref, mod in zip(refs, mods.values(), strict=True)
+    }
+    return refs, [
+        {"blobs": [{"blob": ref} for ref in refs], "description": {"meta": meta}}
+    ]
+
+
+def test_seen_query_matches_consider_and_seen_identity():
+    constraint = seen_query("trove-decisions@1")["constraint"]["logical"]
+
+    assert constraint["op"] == "and"
+    assert constraint["a"]["permanode"] == {"attr": "trove-consider", "value": "true"}
+    assert constraint["b"]["permanode"] == {
+        "attr": "trove-seen",
+        "value": "trove-decisions@1",
+    }
+    with pytest.raises(ValueError):
+        seen_query("")
+
+
+def test_query_modtimes_describes_every_page():
+    refs, pages = described(a="t1", b=None)
+    client = SearchClient(pages)
+
+    assert query_modtimes(client, seen_query("p@1")) == {refs[0]: "t1", refs[1]: None}
+    assert client.queries[0]["describe"] == {"depth": 1}
+
+
+def test_skip_does_not_load_held_refs_and_reloads_changed_ones(monkeypatch):
+    loads = []
+    monkeypatch.setattr(
+        RecordContext,
+        "load",
+        classmethod(
+            lambda cls, client, ref: loads.append(ref) or type("C", (), {"ref": ref})()
+        ),
+    )
+    refs, pages = described(a="t1", b="t1")
+    client = SearchClient(pages)
+    client.watch = lambda tag, query: FakeWatch([])
+    held = {refs[0]: "t1", refs[1]: "old"}
+    pending = PendingSearchWatch(client, query=seen_query("p@1"), skip=lambda: held)
+
+    assert [c.ref for c in pending.start()] == [refs[1]]
+    assert pending.refs == set(refs)
+    assert loads == [refs[1]]
+
+    # In session: an unchanged modtime is quiet, an advanced one redelivers.
+    assert pending.resync() == []
+    client.pages = described(a="t2", b="t1")[1]
+    assert [c.ref for c in pending.resync()] == [refs[0]]
+
+
+def test_skip_reports_a_changed_active_ref_that_turns_malformed_as_removed(
+    monkeypatch,
+):
+    from trove_perkeep import RecordShapeError
+
+    refs, pages = described(a="t1")
+    client = SearchClient(pages)
+    client.watch = lambda tag, query: FakeWatch([])
+    state = {"bad": False}
+
+    def load(cls, client, ref):
+        if state["bad"]:
+            raise RecordShapeError(ref, "broken")
+        return type("C", (), {"ref": ref})()
+
+    monkeypatch.setattr(RecordContext, "load", classmethod(load))
+    pending = PendingSearchWatch(client, query=seen_query("p@1"), skip=lambda: {})
+    pending.start()
+    state["bad"] = True
+    client.pages = described(a="t2")[1]
+
+    assert pending.resync() == []
+    assert pending.take_removed() == {refs[0]}
+    assert pending.refs == frozenset()

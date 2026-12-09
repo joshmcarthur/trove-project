@@ -5,7 +5,9 @@ from .pending_search import (
     pending_query,
     pending_refs,
     pending_watch,
+    query_modtimes,
     query_refs,
+    seen_query,
 )
 from .perkeep_client import (
     CaptureRefs,
@@ -36,5 +38,7 @@ __all__ = [
     "pending_query",
     "pending_refs",
     "pending_watch",
+    "query_modtimes",
     "query_refs",
+    "seen_query",
 ]

@@ -41,6 +41,8 @@ class RecordContext:
     content. A URL-only capture has no file or content reference and must have
     one valid HTTP(S) URL attribute. ``attributes`` holds the resolved
     permanode attributes and is read-only, so instances are not hashable.
+    ``modtime`` is the permanode's last claim time. It is a change token and is
+    not part of the fingerprint.
     """
 
     ref: str
@@ -49,6 +51,7 @@ class RecordContext:
     content_ref: str | None
     mime_type: str | None
     file_name: str | None
+    modtime: str | None = None
 
     def __post_init__(self) -> None:
         if (self.file_ref is None) != (self.content_ref is None):
@@ -64,6 +67,7 @@ class RecordContext:
         record = client.describe(ref)
         attributes = _attributes(ref, record)
         file_ref = _content_ref(ref, attributes)
+        modtime = _modtime(record)
         if file_ref is None:
             _url_ref(ref, attributes)
             return cls(
@@ -73,6 +77,7 @@ class RecordContext:
                 content_ref=None,
                 mime_type=None,
                 file_name=None,
+                modtime=modtime,
             )
         details = _file(ref, file_ref, client.describe(file_ref))
         return cls(
@@ -82,6 +87,7 @@ class RecordContext:
             content_ref=details["wholeRef"],
             mime_type=_optional_text(ref, details, "mimeType"),
             file_name=_optional_text(ref, details, "fileName"),
+            modtime=modtime,
         )
 
     def fingerprint_inputs(self) -> FingerprintInputs:
@@ -139,6 +145,12 @@ def _attributes(ref: str, record: dict[str, Any]) -> dict[str, list[str]]:
                 f"{_excerpt(values)}",
             )
     return attrs
+
+
+def _modtime(record: dict[str, Any]) -> str | None:
+    permanode = record.get("permanode")
+    value = permanode.get("modtime") if isinstance(permanode, dict) else None
+    return value if isinstance(value, str) else None
 
 
 def _content_ref(ref: str, attributes: dict[str, list[str]]) -> str | None:

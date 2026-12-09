@@ -90,17 +90,65 @@ class Monitor:
             _clear_ready()
 
     def _entries(self, client: PerkeepClient) -> list[_Entry]:
-        by_query: dict[str, _Entry] = {}
+        by_query: dict[str, tuple[dict, list[Subscriber]]] = {}
         for plugin in self._plugins:
             for subscriber in plugin.subscribers(self._args):
                 key = json.dumps(subscriber.query, sort_keys=True)
-                if key not in by_query:
-                    by_query[key] = _Entry(
-                        PendingSearchWatch(client, query=subscriber.query)
-                    )
-                by_query[key].subscribers.append(subscriber)
-                by_query[key].retry.append(set())
-        return list(by_query.values())
+                by_query.setdefault(key, (subscriber.query, []))[1].append(subscriber)
+        entries = []
+        for query, subscribers in by_query.values():
+            # Only a query whose subscribers all hold refs is watched by modtime.
+            skip = (
+                self._skip_for(subscribers)
+                if all(subscriber.held for subscriber in subscribers)
+                else None
+            )
+            entries.append(
+                _Entry(
+                    PendingSearchWatch(client, query=query, skip=skip),
+                    subscribers,
+                    [set() for _ in subscribers],
+                )
+            )
+        return entries
+
+    def _skip_for(self, subscribers: list[Subscriber]):
+        """Return the watch's skip callable.
+
+        A ref is skipped when every subscriber on the query holds it at the
+        same ``modtime``.
+        """
+
+        def skip() -> dict[str, str | None]:
+            held = None
+            for subscriber in subscribers:
+                mine = self._held(subscriber)
+                held = (
+                    dict(mine)
+                    if held is None
+                    else {ref: mod for ref, mod in held.items() if mine.get(ref) == mod}
+                )
+            return held or {}
+
+        return skip
+
+    def _held(self, subscriber: Subscriber) -> dict[str, str | None]:
+        """Call ``held``. A failure means the subscriber holds nothing."""
+        assert subscriber.held is not None
+        try:
+            return dict(subscriber.held())
+        except Exception as error:
+            _log(f"subscriber {subscriber.name!r} held failed ({type(error).__name__})")
+            return {}
+
+    def _prune(self, entry: _Entry) -> None:
+        """Report refs a subscriber holds that left the result set while down."""
+        for subscriber in entry.subscribers:
+            if subscriber.held is None:
+                continue
+            gone = frozenset(self._held(subscriber)) - entry.watch.refs
+            if gone:
+                self._call(subscriber, gone, subscriber.removed, gone)
 
     def _session(self) -> None:
         client = self._make_client()
@@ -110,6 +158,7 @@ class Monitor:
                 stack.callback(entry.watch.close)
             for entry in entries:
                 self._deliver(client, entry, entry.watch.start())
+                self._prune(entry)
             READY_FILE.touch()
             per_watch = self._poll / len(entries) if entries else self._poll
             while not self._stop:
