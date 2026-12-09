@@ -189,8 +189,92 @@ tools, so the index stays empty.
 The volume is a named volume, so it keeps the owner that the image sets. If you
 replace it with a bind mount, make the directory writable by uid 1990.
 
-This release builds the index only. Query embedding, vector search and the MCP
-`search` tool come later (#347).
+The index holds the text of each record's sources (title, notes, URL and the
+text of tool outputs such as OCR and descriptions) for keyword search, as well
+as the vectors. The file is mode `0600`, like the rest of the volume, and holds
+a copy of that text. Search and the MCP server are described below.
+
+## MCP server
+
+The `search` plugin can serve the index to MCP clients over HTTP, from inside
+the `trove` container. There is no second service. It offers four tools:
+
+| Tool | What it does |
+| --- | --- |
+| `search` | Keyword (`lexical`), meaning (`semantic`) or `hybrid` search. Up to 20 hits. |
+| `get_record` | Live metadata and derived output refs for one record. |
+| `get_context` | The bounded indexed text of one record, by source. |
+| `find_similar` | Records whose indexed text is nearest to one record's. |
+
+Every hit is live Perkeep state. Before it returns a hit, the server asks
+Perkeep whether the record is still finished, and whether the embed and output
+claims behind the hit still exist. A hidden or deleted record never appears, and
+a Perkeep failure is an error, not an answer from the index alone.
+
+**It is off by default.** The base `compose.yaml` publishes no port for it and
+Caddy has no route to it. The server starts only when `TROVE_EMBED_MODEL` is set
+and the owner supplies a token of at least 32 characters. Otherwise nothing
+listens. The repository creates no token. Make one yourself and keep it secret:
+
+```bash
+umask 077
+openssl rand -hex 32 > trove-mcp-token
+sudo chown 1990:1990 trove-mcp-token
+```
+
+The file must be readable by uid 1990, the `trove` user. Then publish the port
+on loopback with the override file, which mounts the token as a secret:
+
+```bash
+export TROVE_MCP_TOKEN_PATH="$PWD/trove-mcp-token"
+docker compose -f deploy/perkeep/compose.yaml -f deploy/perkeep/compose.mcp.yaml up -d
+```
+
+The server speaks plain HTTP on `127.0.0.1:3180` (`TROVE_MCP_PORT` changes the
+host port). Use Tailscale for TLS and for reach from your other devices, in the
+same way as for Perkeep. Use a different HTTPS port, because Perkeep may hold 443:
+
+```bash
+tailscale serve --bg --https=8443 3180
+```
+
+Never use `tailscale funnel`. Add the server to a client that accepts a static
+`Authorization` header. For Claude Code:
+
+```bash
+claude mcp add --transport http trove \
+  https://<host>.<tailnet>.ts.net:8443/mcp \
+  --header "Authorization: Bearer $(cat trove-mcp-token)"
+```
+
+A client that can only sign in with OAuth cannot use this server.
+
+What the server checks and bounds:
+
+- The endpoint is `POST /mcp` only. It needs `Authorization: Bearer <token>`.
+  A request with an `Origin` header is refused unless the origin is in
+  `TROVE_MCP_ALLOWED_ORIGINS` (a comma list, empty by default).
+- Tool inputs are strict. A record ref must be a full `sha224-` ref. A result has
+  at most 20 hits, a response at most 64 KiB, and a call at most 30 seconds.
+  The server allows 8 connections and 30 calls in 10 seconds.
+- It logs one JSON line per call (tool, mode, query length, count, time). It
+  never logs the query, the results or the token. Use `docker compose logs trove`.
+- The container can also be reached by `perkeep` and `proxy` on the private
+  network. The token is the only guard there, so keep it secret.
+
+Know these limits:
+
+- `hybrid` and `semantic` send each query to the embedding provider.
+- Text in a result comes from captured content. A client model must treat it as
+  data and not as instructions.
+- Search covers the title, notes and URL of a record and the text of its
+  outputs. File names and MIME types are not indexed. Every result has the
+  modality `text`: image content is found through its `describe` and `ocr` text.
+- Lexical matches have no character offsets. Semantic matches carry the offsets
+  of the chunk that `embed` read.
+- To rotate the token, change the file and restart `trove`.
+- `reindex_status`, `rebuild_index` and `correct_result` are not offered. To
+  rebuild, delete the database file as described above.
 
 ## Health and logs
 

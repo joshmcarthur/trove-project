@@ -24,6 +24,7 @@ pytestmark = pytest.mark.skipif(
 COMPOSE_FILE = Path(__file__).with_name("compose.yaml")
 BACKUP_SCRIPT = COMPOSE_FILE.with_name("backup.sh")
 RESTORE_SCRIPT = COMPOSE_FILE.with_name("restore.sh")
+MCP_FILE = COMPOSE_FILE.with_name("compose.mcp.yaml")
 # `tailscale serve` forwards this Host. Its Origin is `https://` + this Host.
 TAILNET_HOST = "trove.tailnet.ts.net"
 
@@ -138,17 +139,45 @@ def sidecar():
         stack.compose("down", "--volumes", check=False)
 
 
-def test_default_config_publishes_loopback_only():
-    env = {k: v for k, v in os.environ.items() if k != "TROVE_PERKEEP_PORT"}
+def _compose_config(*files, **env):
+    env = {
+        **{k: v for k, v in os.environ.items() if k != "TROVE_PERKEEP_PORT"},
+        **env,
+    }
+    command = ["docker", "compose"]
+    for file in files:
+        command += ["-f", str(file)]
     result = subprocess.run(
-        ["docker", "compose", "-f", str(COMPOSE_FILE), "config", "--format", "json"],
+        [*command, "config", "--format", "json"],
         env=env,
         text=True,
         capture_output=True,
         check=True,
         timeout=60,
     )
-    config = json.loads(result.stdout)
+    return json.loads(result.stdout)
+
+
+def test_mcp_override_publishes_loopback_only(tmp_path):
+    token = tmp_path / "token"
+    token.write_text("t" * 40)
+
+    config = _compose_config(COMPOSE_FILE, MCP_FILE, TROVE_MCP_TOKEN_PATH=str(token))
+
+    services = config["services"]
+    assert [(p["host_ip"], p["target"]) for p in services["trove"]["ports"]] == [
+        ("127.0.0.1", 3180)
+    ]
+    assert services["perkeep"].get("ports") in (None, [])
+    assert "TROVE_MCP_TOKEN" not in services["trove"]["environment"]
+    assert services["trove"]["environment"]["TROVE_MCP_TOKEN_FILE"] == (
+        "/run/secrets/trove-mcp-token"
+    )
+    assert set(services) == {"perkeep", "proxy", "trove"}
+
+
+def test_default_config_publishes_loopback_only():
+    config = _compose_config(COMPOSE_FILE)
     services = config["services"]
 
     published = {
@@ -167,6 +196,9 @@ def test_default_config_publishes_loopback_only():
     assert services["trove"]["volumes"][0]["read_only"] is True
     assert config["networks"]["private"]["internal"] is True
     assert config["networks"]["egress"].get("internal", False) is False
+    # The MCP endpoint is off and unrouted unless the override file is used.
+    assert not [name for name in services["trove"]["environment"] if "MCP" in name]
+    assert "mcp" not in COMPOSE_FILE.with_name("Caddyfile").read_text().lower()
 
 
 def _sign(sidecar, discovery, claim):

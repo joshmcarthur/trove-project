@@ -14,6 +14,8 @@ import sqlite3
 import struct
 import threading
 import time
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 import sqlite_vec
@@ -28,6 +30,7 @@ from trove_perkeep import (
 )
 from trove_perkeep import monitor as monitor_module
 from trove_search import plugin as search
+from trove_search.query import Searcher, SearchError
 
 pytestmark = pytest.mark.perkeep
 
@@ -253,3 +256,40 @@ def test_a_search_failure_does_not_stop_other_subscribers(
         wait_for(lambda: len(other) >= 2)
 
     assert "trove-search" not in capsys.readouterr().out
+
+
+def test_a_deleted_capture_stops_being_live_while_describe_still_answers(
+    perkeep_client,
+):
+    """Proves the liveness query honours a real delete claim, at the full pool size."""
+    kept, _ = settled(perkeep_client, "kept live")
+    gone, _ = settled(perkeep_client, "deleted live")
+    absent = [
+        "sha224-" + hashlib.sha224(str(n).encode()).hexdigest() for n in range(38)
+    ]
+    pool = [kept, gone, *absent]
+    searcher = Searcher(
+        Path("unused"), MODEL, IDENTITY, lambda: perkeep_client, lambda _text: []
+    )
+    assert searcher._live(pool) == {kept, gone}
+
+    claim = perkeep_client._sign(
+        {
+            "camliVersion": 1,
+            "camliType": "claim",
+            "camliSigner": perkeep_client._signer,
+            "claimDate": datetime.now(UTC)
+            .isoformat(timespec="microseconds")
+            .replace("+00:00", "Z"),
+            "claimType": "delete",
+            "target": gone,
+        }
+    )
+    perkeep_client.upload_blob(claim)
+
+    wait_for(lambda: searcher._live(pool) == {kept})
+    assert searcher.get_record(kept)["ref"] == kept
+    with pytest.raises(SearchError, match="not found"):
+        searcher.get_record(gone)
+    # This is why the index cannot trust describe: the deleted permanode still answers.
+    assert perkeep_client.describe(gone)["camliType"] == "permanode"

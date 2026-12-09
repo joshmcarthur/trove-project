@@ -1,0 +1,19 @@
+# Optional override that publishes the Trove MCP endpoint on loopback.
+#
+#   export TROVE_MCP_TOKEN_PATH=/path/to/token-file
+#   docker compose -f compose.yaml -f compose.mcp.yaml up -d
+#
+# The endpoint also needs TROVE_EMBED_MODEL, and it stays off until the token
+# file holds a token of at least 32 characters. See "MCP server" in README.md.
+services:
+  trove:
+    environment:
+      TROVE_MCP_TOKEN_FILE: /run/secrets/trove-mcp-token
+    secrets:
+      - trove-mcp-token
+    ports:
+      - "127.0.0.1:${TROVE_MCP_PORT:-3180}:3180"
+
+secrets:
+  trove-mcp-token:
+    file: ${TROVE_MCP_TOKEN_PATH:?set TROVE_MCP_TOKEN_PATH to the token file}
