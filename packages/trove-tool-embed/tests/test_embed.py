@@ -8,7 +8,7 @@ from trove_decisions import Policy, run_tools
 from trove_perkeep import RecordContext, ResponseTooLarge
 from trove_provider_openrouter import OpenRouterClient
 from trove_tool_embed import EMBED, EmbedResult, Options
-from trove_tool_embed.embed import _chunks, _sources
+from trove_tool_embed.embed import _chunks, embed_sources
 
 REF = "sha224-02cde2564993f77c8771ebd07c2c0835a9b02177cbe99c35c4288176"
 
@@ -204,7 +204,7 @@ def test_source_text_boundaries_are_separated():
         outputs={},
     )
 
-    sources = _sources(tool_input)
+    sources = embed_sources(tool_input.record.attributes, tool_input.outputs)
     combined = "\n".join(source["text"] for source in sources)
 
     assert combined == "Trove Lamp\nKitchen"
@@ -216,7 +216,7 @@ def test_short_derived_output_is_ignored_by_word_count():
         outputs={"future_tool": {"value": "lamp"}},
     )
 
-    assert _sources(tool_input) == []
+    assert embed_sources(tool_input.record.attributes, tool_input.outputs) == []
 
 
 def test_no_text_fails_before_provider(monkeypatch):
