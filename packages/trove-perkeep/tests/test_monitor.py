@@ -431,3 +431,110 @@ def test_load_plugins_returns_declared_plugins(monkeypatch):
     )
 
     assert load_plugins() == (declared,)
+
+
+def held_subscriber(name, query, held, handle, removed=None):
+    return Subscriber(
+        name, query, handle, removed or (lambda refs: None), held=lambda: held
+    )
+
+
+def test_held_refs_are_not_loaded_and_stale_ones_are_removed_at_start(monkeypatch):
+    loaded = []
+    monkeypatch.setattr(
+        RecordContext,
+        "load",
+        classmethod(
+            lambda cls, client, ref: loaded.append(ref) or SimpleNamespace(ref=ref)
+        ),
+    )
+    client = FakeClient({key(q("a")): ["a1", "a2"]})
+    client.search_pages = lambda query: iter(
+        [
+            {
+                "blobs": [{"blob": "a1"}, {"blob": "a2"}],
+                "description": {
+                    "meta": {
+                        "a1": {"permanode": {"modtime": "t1"}},
+                        "a2": {"permanode": {"modtime": "t2"}},
+                    }
+                },
+            }
+        ]
+    )
+    monitor = run(client, [])
+    handled, removed = [], []
+
+    def handle(_client, records):
+        handled.extend(refs_of(records))
+        monitor.request_stop()
+
+    monitor._plugins = [
+        plugin(
+            "p",
+            [
+                held_subscriber(
+                    "s",
+                    q("a"),
+                    {"a1": "t1", "a2": "old", "gone": "t0"},
+                    handle,
+                    lambda refs: removed.append(set(refs)),
+                )
+            ],
+        )
+    ]
+    monitor.run()
+
+    assert loaded == ["a2"]
+    assert handled == ["a2"]
+    assert removed == [{"gone"}]
+
+
+def test_held_failure_is_contained_and_loads_everything(capsys):
+    client = FakeClient({key(q("a")): ["a1"]})
+    client.search_pages = lambda query: iter(
+        [{"blobs": [{"blob": "a1"}], "description": {"meta": {}}}]
+    )
+    monitor = run(client, [])
+    seen = []
+
+    def broken():
+        raise RuntimeError("database is gone")
+
+    def handle(_client, records):
+        seen.extend(refs_of(records))
+        monitor.request_stop()
+
+    monitor._plugins = [
+        plugin(
+            "p",
+            [Subscriber("s", q("a"), handle, lambda refs: None, held=broken)],
+        )
+    ]
+    monitor.run()
+
+    assert seen == ["a1"]
+    assert "held failed (RuntimeError)" in capsys.readouterr().err
+
+
+def test_a_subscriber_without_held_keeps_the_plain_watch():
+    client = FakeClient({key(q("a")): ["a1"]})
+    seen = []
+    monitor = run(client, [])
+
+    def handle(_client, records):
+        seen.extend(refs_of(records))
+        monitor.request_stop()
+
+    monitor._plugins = [
+        plugin(
+            "p",
+            [
+                subscriber("plain", q("a"), handle),
+                held_subscriber("held", q("a"), {"a1": "t"}, lambda c, r: None),
+            ],
+        )
+    ]
+    monitor.run()
+
+    assert seen == ["a1"]

@@ -149,6 +149,49 @@ docker build \
 Changing `TROVE_EMBED_MODEL` changes the options identity. `run_tools` writes
 a new envelope and vector blob instead of reusing vectors from another model.
 
+## Search index
+
+The `trove` process keeps a SQLite and sqlite-vec index of `embed@1` outputs.
+It runs as the `search` plugin inside the same container. There is no second
+service. It does not write to Perkeep.
+
+The plugin is inert unless `TROVE_EMBED_MODEL` is set, so the `full` image
+starts normally for people who do not use embeddings. The `core` image does not
+install the plugin. The `full` image installs it with `--all-packages`.
+Compose sets `TROVE_SEARCH_DB` to `/var/lib/trove/search.sqlite3`.
+
+A record enters the index after decisions finish it, which is after all its
+`trove-output-embed` claims exist. The plugin does not wait for a timer. If the
+record changes later, the index updates on the next resync (at most 60 seconds).
+A capture that you hide leaves the index. This holds across a restart too.
+
+The `trove-search-data` volume holds only the index. It is disposable and is not
+part of the Perkeep backup. `restore.sh` runs `down --volumes`, which also
+deletes this volume. The index then refills on the next start.
+
+To rebuild the index, stop `trove`, delete `search.sqlite3`, and start `trove`.
+An empty database holds no refs, so the first resync fills it from Perkeep:
+
+```bash
+docker compose -f deploy/perkeep/compose.yaml stop trove
+docker compose -f deploy/perkeep/compose.yaml run --rm --no-deps trove \
+  rm -f /var/lib/trove/search.sqlite3 /var/lib/trove/search.sqlite3-wal /var/lib/trove/search.sqlite3-shm
+docker compose -f deploy/perkeep/compose.yaml up -d trove
+```
+
+A change of `TROVE_EMBED_MODEL` resets the index when the container starts. A
+change of embedding dimension resets it and logs `restart to refill`.
+
+The index uses the records that decisions finished under `trove-decisions@1`.
+With no decision model configured, decisions use `trove-core@1` and run no
+tools, so the index stays empty.
+
+The volume is a named volume, so it keeps the owner that the image sets. If you
+replace it with a bind mount, make the directory writable by uid 1990.
+
+This release builds the index only. Query embedding, vector search and the MCP
+`search` tool come later (#347).
+
 ## Health and logs
 
 ```bash

@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from .perkeep_client import PerkeepClient
@@ -45,6 +45,21 @@ def pending_query(policy_identity: str, limit: int | None = None) -> dict[str, A
     return query
 
 
+def seen_query(policy_identity: str) -> dict[str, Any]:
+    """Return the Perkeep query for records a policy has finished."""
+    if not isinstance(policy_identity, str) or not policy_identity:
+        raise ValueError("policy identity must be a non-empty string")
+    return {
+        "constraint": {
+            "logical": {
+                "op": "and",
+                "a": {"permanode": {"attr": "trove-consider", "value": "true"}},
+                "b": {"permanode": {"attr": "trove-seen", "value": policy_identity}},
+            }
+        }
+    }
+
+
 def pending_refs(
     client: PerkeepClient,
     policy_identity: str,
@@ -68,6 +83,31 @@ def query_refs(client: PerkeepClient, query: dict[str, Any]) -> Iterator[str]:
             if isinstance(ref, str) and ref not in seen:
                 seen.add(ref)
                 yield ref
+
+
+def query_modtimes(
+    client: PerkeepClient, query: dict[str, Any]
+) -> dict[str, str | None]:
+    """Map each unique permanode ref of a search to its ``modtime``.
+
+    The search describes its hits, so this costs no extra request per record.
+    """
+    found: dict[str, str | None] = {}
+    for page in client.search_pages({**query, "describe": {"depth": 1}}):
+        blobs = page.get("blobs")
+        if not isinstance(blobs, list):
+            continue
+        description = page.get("description")
+        meta = description.get("meta") if isinstance(description, dict) else None
+        for blob in blobs:
+            ref = blob.get("blob") if isinstance(blob, dict) else None
+            if not isinstance(ref, str) or ref in found:
+                continue
+            node = meta.get(ref) if isinstance(meta, dict) else None
+            permanode = node.get("permanode") if isinstance(node, dict) else None
+            modtime = permanode.get("modtime") if isinstance(permanode, dict) else None
+            found[ref] = modtime if isinstance(modtime, str) else None
+    return found
 
 
 def considered_refs(
@@ -129,8 +169,11 @@ class PendingSearchWatch:
         tag: str = "pending",
         *,
         query: dict[str, Any] | None = None,
+        skip: Callable[[], Mapping[str, str | None]] | None = None,
     ) -> None:
         self._client = client
+        self._skip = skip
+        self._mods: dict[str, str | None] = {}
         self._query = query
         self._removed: set[str] = set()
         self._policy_identity = policy_identity
@@ -223,6 +266,7 @@ class PendingSearchWatch:
             self._watch.close()
             self._watch = None
         self._active_refs = set()
+        self._mods = {}
 
     def _open(self) -> SearchWatch:
         if self._query is None:
@@ -234,7 +278,52 @@ class PendingSearchWatch:
             )
         return self._client.watch(self._tag, self._query)
 
+    def _resync_described(
+        self, previous: set[str] | None = None
+    ) -> list[RecordContext]:
+        """Resync by ``modtime``. Used when a ``skip`` callable is given.
+
+        A ref that is active with an unchanged ``modtime`` is left alone. One
+        whose ``modtime`` changed is loaded again. One that is not active is
+        not loaded when ``skip()`` holds the same ``modtime`` for it.
+        """
+        assert self._query is not None and self._skip is not None
+        modtimes = query_modtimes(self._client, self._query)
+        refs = set(modtimes)
+        self._removed |= (self._active_refs if previous is None else previous) - refs
+        held: Mapping[str, str | None] | None = None
+        contexts: list[RecordContext] = []
+        loaded_refs: set[str] = set()
+        seen_mods: dict[str, str | None] = {}
+        for ref, modtime in modtimes.items():
+            active = ref in self._active_refs
+            if active and self._mods.get(ref) == modtime:
+                loaded_refs.add(ref)
+                seen_mods[ref] = modtime
+                continue
+            if not active:
+                if held is None:
+                    held = self._skip()
+                token = held.get(ref)
+                if token is not None and token == modtime:
+                    loaded_refs.add(ref)
+                    seen_mods[ref] = modtime
+                    continue
+            try:
+                contexts.append(RecordContext.load(self._client, ref))
+            except RecordShapeError:
+                if active:
+                    self._removed.add(ref)
+                continue
+            loaded_refs.add(ref)
+            seen_mods[ref] = modtime
+        self._active_refs = loaded_refs
+        self._mods = seen_mods
+        return contexts
+
     def _resync(self, previous: set[str] | None = None) -> list[RecordContext]:
+        if self._skip is not None and self._query is not None:
+            return self._resync_described(previous)
         if self._query is None:
             ordered_refs = list(
                 pending_refs(self._client, self._policy_identity, self._limit)

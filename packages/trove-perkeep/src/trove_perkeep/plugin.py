@@ -1,5 +1,5 @@
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import entry_points
 from typing import Any
@@ -19,6 +19,13 @@ class Subscriber:
     delivered again. ``removed`` gets the refs that left the result set. A
     ``fatal`` subscriber's exception restarts the monitor; any other
     subscriber's exception is logged and the batch is retried.
+
+    ``held`` is optional. It maps each ref the subscriber has already
+    handled to the record's ``modtime`` at that time. The monitor does not load
+    a record whose current ``modtime`` equals the held one, reloads one whose
+    ``modtime`` changed, and passes held refs that are no longer in the result
+    set to ``removed`` when it starts. A subscriber with ``held`` must keep
+    ``handle`` safe to call again.
     """
 
     name: str
@@ -26,6 +33,7 @@ class Subscriber:
     handle: Callable[[PerkeepClient, Sequence[RecordContext]], None]
     removed: Callable[[frozenset[str]], None]
     fatal: bool = False
+    held: Callable[[], Mapping[str, str | None]] | None = None
 
 
 @dataclass(frozen=True)
