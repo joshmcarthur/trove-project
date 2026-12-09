@@ -23,7 +23,13 @@ subscribed to it. A plugin is a `Plugin` object declared under the
 not configured, and declare subscribers (a query plus `handle` and `removed`
 callbacks) and services. A `fatal` subscriber's error restarts the monitor, as a
 decision error does. Any other subscriber's error is logged and its batch is
-retried. `trove-decisions` is the first plugin.
+retried. A subscriber may also declare `held`: the refs it already holds with
+each record's `modtime`. The monitor then loads no record that is unchanged,
+loads again one whose `modtime` moved, and passes `removed` the held refs that
+left the set while it was down. `trove-decisions` is the first plugin.
+`trove-search` is the second. It keeps a disposable SQLite and sqlite-vec index
+of `embed@1` outputs for records that decisions have finished, and is inert
+unless `TROVE_EMBED_MODEL` is set.
 
 A watch reports records entering or leaving a result set, not attribute
 changes on a record that stays in it. A `removed` callback can also miss refs

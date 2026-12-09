@@ -57,10 +57,12 @@ services:
       TROVE_DESCRIBE_API_KEY: ${TROVE_DESCRIBE_API_KEY:-${TROVE_DECISION_API_KEY:-}}
       TROVE_DESCRIBE_API_KEY_FILE: ${TROVE_DESCRIBE_API_KEY_FILE:-${TROVE_DECISION_API_KEY_FILE:-}}
       TROVE_EMBED_MODEL: ${TROVE_EMBED_MODEL:-}
+      TROVE_SEARCH_DB: /var/lib/trove/search.sqlite3
       TROVE_EMBED_API_KEY: ${TROVE_EMBED_API_KEY:-${TROVE_DECISION_API_KEY:-}}
       TROVE_EMBED_API_KEY_FILE: ${TROVE_EMBED_API_KEY_FILE:-${TROVE_DECISION_API_KEY_FILE:-}}
     volumes:
       - perkeep-data:/var/lib/perkeep:ro
+      - trove-search-data:/var/lib/trove
     networks: [private, egress]
     depends_on:
       proxy:
@@ -82,3 +84,4 @@ networks:
 
 volumes:
   perkeep-data:
+  trove-search-data:
