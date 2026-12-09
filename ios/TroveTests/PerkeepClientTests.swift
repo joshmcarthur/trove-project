@@ -116,4 +116,19 @@ final class PerkeepClientTests: XCTestCase {
         ])
         XCTAssertEqual(claims, ["source": "shortcuts"])
     }
+
+    func testTextIsTypedAsJSONOnlyForObjectsAndArrays() {
+        for json in ["{\"a\": 1}", "\n  [1, 2]\n"] {
+            let file = CaptureFile.text(json)
+            XCTAssertEqual(file.contentType, "application/json")
+            XCTAssertEqual(file.filename, "shared-data.json")
+            XCTAssertEqual(file.data, Data(json.utf8))
+        }
+        for plain in ["When I got home", "42", "\"hi\"", "{ not json"] {
+            let file = CaptureFile.text(plain, url: "u")
+            XCTAssertEqual(file.contentType, "text/plain")
+            XCTAssertEqual(file.filename, "shared-text.txt")
+            XCTAssertEqual(file.url, "u")
+        }
+    }
 }

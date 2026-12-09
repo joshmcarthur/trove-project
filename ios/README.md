@@ -29,6 +29,24 @@ The Shortcut uses the `CaptureToTroveIntent` App Intent in the app. Re-import
 `Capture.plist` after updating the app. If the plist does not import on a
 device, add the "Capture to Trove" App Intent by hand.
 
+The intent takes `File`, `Text`, `URL`, `Title`, `Notes` and `Kind`. It uses
+the first of `File`, `Text` and `URL` that is not blank. `URL` is kept as
+metadata when `File` or `Text` is used. Text that parses as a JSON object or
+array is stored as `shared-data.json` (`application/json`). Other text is
+stored as `shared-text.txt`. A Shortcuts Dictionary passed to `File` is
+expected to arrive as JSON. This is not yet checked on a device.
+
+Shortcuts captures add these claims to the permanode, next to `title` and
+`notes`:
+
+- `source`: always `shortcuts`.
+- `kind`: the `Kind` parameter, when set.
+- `device`: the "Device name" setting, when set. It is stored in the App Group
+  settings, not in Keychain.
+
+Blank values write no claim. The client never accepts `camliContent` or
+`trove-*` names as claims.
+
 ## Security
 
 The owner password is the only iOS Perkeep credential. It is never source,
@@ -48,4 +66,5 @@ xcodegen generate
 
 Run XcodeBuildMCP build and tests for the `Trove` scheme on an iOS simulator.
 The unit suite checks origin validation, strict URL text detection, capture
-refs, empty files, missing configuration, and Shortcut/Perkeep integration.
+refs, claim filtering, JSON text inference, empty files, missing
+configuration, and Shortcut/Perkeep integration.

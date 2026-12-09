@@ -5,6 +5,8 @@ struct SettingsView: View {
     @State private var origin: String
     @State private var username: String
     @State private var password: String
+    @AppStorage(PerkeepSettings.deviceNameKey, store: PerkeepSettings.store)
+    private var deviceName = ""
     @State private var saved = false
     @State private var errorMessage: String?
 
@@ -33,6 +35,13 @@ struct SettingsView: View {
                     Text("Perkeep")
                 } footer: {
                     Text("The password stays in Keychain. Shares go directly to Perkeep.")
+                }
+                Section {
+                    TextField("Device name", text: $deviceName)
+                } header: {
+                    Text("Shortcuts")
+                } footer: {
+                    Text("Saved as you type. Recorded as the device claim on Shortcuts captures. Leave empty to omit it.")
                 }
                 Button("Save") {
                     do {

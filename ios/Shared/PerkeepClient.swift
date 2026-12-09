@@ -41,6 +41,19 @@ struct CaptureFile {
     var url: String?
 }
 
+extension CaptureFile {
+    /// Text bytes stored unchanged; a JSON object or array is typed as JSON.
+    static func text(_ text: String, url: String? = nil) -> CaptureFile {
+        let data = Data(text.utf8)
+        let json = try? JSONSerialization.jsonObject(with: data)
+        let isJSON = json is [String: Any] || json is [Any]
+        return CaptureFile(data: data,
+                           filename: isJSON ? "shared-data.json" : "shared-text.txt",
+                           contentType: isJSON ? "application/json" : "text/plain",
+                           url: url)
+    }
+}
+
 enum SharedCaptureItem {
     case file(CaptureFile)
     case text(String, url: String? = nil)

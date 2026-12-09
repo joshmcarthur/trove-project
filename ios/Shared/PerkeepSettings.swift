@@ -5,6 +5,7 @@ enum PerkeepSettings {
     static let appGroup = "group.com.joshmcarthur.trove"
     static let originKey = "perkeepOrigin"
     static let usernameKey = "perkeepUsername"
+    static let deviceNameKey = "deviceName"
     static let passwordService = "com.joshmcarthur.trove.perkeep"
     static let passwordAccount = "owner-password"
 
@@ -20,6 +21,11 @@ enum PerkeepSettings {
             username: store.string(forKey: usernameKey) ?? "",
             password: readPassword() ?? ""
         )
+    }
+
+    static var deviceName: String {
+        (store.string(forKey: deviceNameKey) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func save(_ config: PerkeepConfig) throws {
