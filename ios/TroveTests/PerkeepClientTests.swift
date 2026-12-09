@@ -104,4 +104,16 @@ final class PerkeepClientTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
     }
+
+    func testClaimAttributesDropBlankValuesAndProtectedKeys() {
+        let claims = PerkeepClient.claimAttributes([
+            "source": "shortcuts",
+            "kind": "",
+            "device": "  \n",
+            "camliContent": "sha224-x",
+            "trove-consider": "false",
+            "trove-tool": "other"
+        ])
+        XCTAssertEqual(claims, ["source": "shortcuts"])
+    }
 }

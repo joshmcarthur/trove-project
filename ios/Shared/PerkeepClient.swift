@@ -124,13 +124,15 @@ struct PerkeepClient {
 
     func capture(_ item: SharedCaptureItem,
                  title: String = "",
-                 notes: String = "") async throws -> CaptureRefs {
+                 notes: String = "",
+                 claims: [String: String] = [:]) async throws -> CaptureRefs {
         guard config.isReady, let origin = config.originURL else {
             throw PerkeepError.notConfigured
         }
         if case let .file(file) = item, file.data.isEmpty {
             throw PerkeepError.emptyFile
         }
+        let claims = Self.claimAttributes(claims)
 
         let roots = try await discover(origin: origin)
         switch item {
@@ -140,18 +142,21 @@ struct PerkeepClient {
                             filename: "shared-text.txt",
                             contentType: "text/plain",
                             url: url),
-                roots: roots, origin: origin, title: title, notes: notes
+                roots: roots, origin: origin, title: title, notes: notes,
+                claims: claims
             )
         case .file(let file):
             return try await captureFile(
-                file, roots: roots, origin: origin, title: title, notes: notes
+                file, roots: roots, origin: origin, title: title, notes: notes,
+                claims: claims
             )
         case .url(let url):
             guard ["http", "https"].contains(url.scheme?.lowercased()),
                   url.host != nil
             else { throw PerkeepError.invalidURL }
             return try await captureURL(
-                url, roots: roots, origin: origin, title: title, notes: notes
+                url, roots: roots, origin: origin, title: title, notes: notes,
+                claims: claims
             )
         }
     }
@@ -186,7 +191,8 @@ struct PerkeepClient {
                             roots: Roots,
                             origin: URL,
                             title: String,
-                            notes: String) async throws -> CaptureRefs {
+                            notes: String,
+                            claims: [String: String]) async throws -> CaptureRefs {
         let permanodeRef = try await createPermanode(roots: roots, origin: origin)
         try await setAttribute(permanodeRef, attribute: "trove-consider", value: "true",
                                roots: roots, origin: origin)
@@ -200,6 +206,7 @@ struct PerkeepClient {
             try await setAttribute(permanodeRef, attribute: "notes", value: notes,
                                    roots: roots, origin: origin)
         }
+        try await setAttributes(permanodeRef, claims, roots: roots, origin: origin)
         try await setProvenance(permanodeRef, roots: roots, origin: origin)
         return CaptureRefs(permanodeRef: permanodeRef, fileRef: nil, contentRef: nil)
     }
@@ -208,7 +215,8 @@ struct PerkeepClient {
                              roots: Roots,
                              origin: URL,
                              title: String,
-                             notes: String) async throws -> CaptureRefs {
+                             notes: String,
+                             claims: [String: String]) async throws -> CaptureRefs {
         var parts: [[String: Any]] = []
         var contentRefs: [String] = []
         let chunkSize = 1024 * 1024
@@ -250,6 +258,7 @@ struct PerkeepClient {
             try await setAttribute(permanodeRef, attribute: "url", value: url,
                                    roots: roots, origin: origin)
         }
+        try await setAttributes(permanodeRef, claims, roots: roots, origin: origin)
         try await setProvenance(permanodeRef, roots: roots, origin: origin)
         return CaptureRefs(permanodeRef: permanodeRef,
                            fileRef: fileRef,
@@ -328,9 +337,27 @@ struct PerkeepClient {
             "trove-policy": "intentional-capture",
             "trove-policy-version": "1"
         ]
-        for (attribute, value) in attributes {
+        try await setAttributes(permanode, attributes, roots: roots, origin: origin)
+    }
+
+    private func setAttributes(_ permanode: String,
+                               _ attributes: [String: String],
+                               roots: Roots,
+                               origin: URL) async throws {
+        for (attribute, value) in attributes.sorted(by: { $0.key < $1.key }) {
             try await setAttribute(permanode, attribute: attribute, value: value,
                                    roots: roots, origin: origin)
+        }
+    }
+
+    /// Caller-supplied claims minus blank values, `camliContent` and the
+    /// `trove-` namespace. Callers must not use the names the client sets
+    /// itself (`title`, `notes`, `url`, `fileName`).
+    static func claimAttributes(_ claims: [String: String]) -> [String: String] {
+        claims.filter { name, value in
+            name != "camliContent"
+                && !name.hasPrefix("trove-")
+                && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 
