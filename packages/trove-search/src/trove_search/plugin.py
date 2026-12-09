@@ -24,6 +24,7 @@ from trove_perkeep import (
 
 MCP_PERKEEP_TIMEOUT = 10.0
 MIN_TOKEN_CHARS = 32
+IDENTITY = f"{DECISION_POLICY}@{DECISION_POLICY_VERSION}"
 
 
 def _log(message: str) -> None:
@@ -103,11 +104,10 @@ class Index:
 
 def _subscribers(args: argparse.Namespace) -> Sequence[Subscriber]:
     index = Index(Path(args.search_db), args.embed_model)
-    identity = f"{DECISION_POLICY}@{DECISION_POLICY_VERSION}"
     return (
         Subscriber(
             "search",
-            seen_query(identity),
+            seen_query(IDENTITY),
             index.handle,
             index.removed,
             held=index.held,
@@ -135,7 +135,6 @@ class _McpService:
         self._args = args
         self._token = token
         self._server = None
-        self._thread: threading.Thread | None = None
 
     def start(self) -> None:
         try:
@@ -146,7 +145,7 @@ class _McpService:
             searcher = Searcher(
                 Path(self._args.search_db),
                 self._args.embed_model,
-                f"{DECISION_POLICY}@{DECISION_POLICY_VERSION}",
+                IDENTITY,
                 client_factory(self._args, timeout=MCP_PERKEEP_TIMEOUT),
                 provider_embedder(self._args.embed_model),
             )
@@ -156,10 +155,9 @@ class _McpService:
                 if origin.strip()
             )
             self._server = McpServer((host, int(port)), self._token, searcher, origins)
-            self._thread = threading.Thread(
+            threading.Thread(
                 target=self._server.serve_forever, name="trove-mcp", daemon=True
-            )
-            self._thread.start()
+            ).start()
             _log(f"MCP server listening on {self._args.mcp_bind}")
         except Exception as error:
             self._server = None

@@ -1,9 +1,9 @@
-import hashlib
 import json
 import sqlite3
 import struct
 
 import pytest
+from search_helpers import MODEL, Client, envelope
 from trove_perkeep import RecordContext
 from trove_search.database import (
     SCHEMA_VERSION,
@@ -14,25 +14,7 @@ from trove_search.database import (
 )
 from trove_search.embed_recorder import index_record, remove_records
 
-MODEL = "google/test"
 REF = "sha224-" + "a" * 56
-
-
-def blob_ref(data):
-    return "sha224-" + hashlib.sha224(data).hexdigest()
-
-
-class Client:
-    def __init__(self):
-        self.blobs = {}
-
-    def put(self, data):
-        ref = blob_ref(data)
-        self.blobs[ref] = data
-        return ref
-
-    def fetch_blob(self, ref, max_bytes):
-        return self.blobs[ref]
 
 
 def output(client, result):
@@ -44,39 +26,9 @@ def output(client, result):
 
 def embed_envelope(client, record, outputs):
     vector_ref = client.put(struct.pack("<3f", 1.0, 0.0, 0.0))
-    result = {
-        "provider": "openrouter",
-        "model": MODEL,
-        "responseModel": MODEL,
-        "dimension": 3,
-        "precision": "float32",
-        "normalization": "l2",
-        "chunkCount": 1,
-        "chunks": [
-            {"id": "c1", "source": "attr:title", "start": 0, "end": 4, "preview": "x"}
-        ],
-        "blobs": {
-            "vectors": {
-                "ref": vector_ref,
-                "mimeType": "application/x-trove-float32le",
-                "byteCount": 12,
-            }
-        },
-    }
-    return client.put(
-        json.dumps(
-            {
-                "tool": "embed",
-                "toolVersion": "1",
-                "input": {"ref": record.ref},
-                "inputFingerprint": record.fingerprint(),
-                "options": {"model": MODEL},
-                "outputs": outputs,
-                "result": result,
-            },
-            sort_keys=True,
-        ).encode()
-    )
+    body = envelope(vector_ref, record.ref, record.fingerprint(), MODEL, outputs)
+    body["result"]["chunks"][0]["id"] = "c1"
+    return client.put(json.dumps(body, sort_keys=True).encode())
 
 
 def record(attributes, embeds=(), modtime="t1"):

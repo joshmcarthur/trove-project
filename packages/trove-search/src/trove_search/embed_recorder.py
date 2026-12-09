@@ -47,8 +47,7 @@ def index_record(
 
     selected = _ENVELOPES.select(conn, record, candidates, model)
     if selected is None:
-        _delete_chunks(conn, record.ref)
-        conn.execute("DELETE FROM source_text WHERE record_ref = ?", (record.ref,))
+        _clear_content(conn, record.ref)
         _write_record(conn, record, None, 0)
         return
 
@@ -69,8 +68,7 @@ def index_record(
 
     envelope = _ENVELOPES.fetch(client, selected)
     if envelope is None:
-        _delete_chunks(conn, record.ref)
-        conn.execute("DELETE FROM source_text WHERE record_ref = ?", (record.ref,))
+        _clear_content(conn, record.ref)
         _write_record(conn, record, None, 0)
         return
     result = envelope["result"]
@@ -118,8 +116,7 @@ def index_record(
 def remove_records(conn: sqlite3.Connection, record_refs: Iterable[str]) -> None:
     """Drop everything held for records that left the index."""
     for record_ref in record_refs:
-        _delete_chunks(conn, record_ref)
-        conn.execute("DELETE FROM source_text WHERE record_ref = ?", (record_ref,))
+        _clear_content(conn, record_ref)
         conn.execute("DELETE FROM embed_records WHERE record_ref = ?", (record_ref,))
         conn.execute("DELETE FROM embed_envelopes WHERE record_ref = ?", (record_ref,))
 
@@ -214,6 +211,12 @@ def _write_record(
         ") VALUES (?, ?, ?, ?)",
         (record.ref, envelope_ref, input_current, record.modtime),
     )
+
+
+def _clear_content(conn: sqlite3.Connection, record_ref: str) -> None:
+    """Drop a record's chunks, vectors and searchable text."""
+    _delete_chunks(conn, record_ref)
+    conn.execute("DELETE FROM source_text WHERE record_ref = ?", (record_ref,))
 
 
 def _delete_chunks(conn: sqlite3.Connection, record_ref: str) -> None:

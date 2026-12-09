@@ -11,8 +11,9 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import sqlite_vec
 from trove_perkeep import (
@@ -26,7 +27,13 @@ from trove_perkeep import (
 from trove_provider_openrouter import OpenRouterError
 from trove_tool_embed import embed_api_key, embed_texts
 
-from .database import SCHEMA_VERSION, IndexUnavailableError, open_readonly
+from .database import (
+    SCHEMA_VERSION,
+    IndexUnavailableError,
+    index_dimension,
+    open_readonly,
+)
+from .embed_envelope import output_live
 
 RECORD_REF = r"sha224-[0-9a-f]{56}"
 SOURCE_NAME = r"(attr|output):[a-z0-9_]{1,64}"
@@ -41,6 +48,36 @@ FIELD_CHARS = 500
 CALL_SECONDS = 30.0
 EMBED_SECONDS = 20.0
 CHUNK_LIST_LIMIT = 50
+
+
+Mode = Literal["lexical", "semantic", "hybrid"]
+
+
+@dataclass(frozen=True)
+class Chunk:
+    id: str
+    source: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class Match:
+    """One record's best evidence from one ranked list."""
+
+    rank: int
+    source: str
+    text: str
+    chunk: Chunk | None = None
+
+
+@dataclass(frozen=True)
+class Indexed:
+    """What the index holds for a record whose embed claim is still live."""
+
+    envelope_ref: str
+    outputs: dict[str, str]
+    input_current: bool
 
 
 class SearchError(Exception):
@@ -95,16 +132,15 @@ class Searcher:
     def search(
         self,
         query: str,
-        mode: str,
+        mode: Mode,
         limit: int,
         sources: Sequence[str] = (),
-        deadline: Deadline | None = None,
     ) -> dict[str, Any]:
-        deadline = deadline or Deadline()
+        deadline = Deadline()
         conn = self._open()
         try:
-            lexical: dict[str, dict] = {}
-            semantic: dict[str, dict] = {}
+            lexical: dict[str, Match] = {}
+            semantic: dict[str, Match] = {}
             degraded = None
             if mode in ("lexical", "hybrid"):
                 lexical = _lexical(conn, query, sources)
@@ -124,29 +160,29 @@ class Searcher:
         finally:
             conn.close()
 
-    def find_similar(
-        self, ref: str, limit: int, deadline: Deadline | None = None
-    ) -> dict[str, Any]:
-        deadline = deadline or Deadline()
+    def find_similar(self, ref: str, limit: int) -> dict[str, Any]:
+        deadline = Deadline()
         conn = self._open()
         try:
-            self._require_live(ref)
+            record = self._require_live(ref)
+            if _indexed(conn, record) is None:
+                return {"results": [], "indexedRecords": _indexed_count(conn)}
             rows = conn.execute(
                 "SELECT v.embedding FROM embed_chunks c "
                 "JOIN vec_chunks v ON v.rowid = c.id "
                 "WHERE c.record_ref = ? ORDER BY c.id LIMIT ?",
                 (ref, SIMILAR_CHUNKS),
             ).fetchall()
-            best: dict[str, dict] = {}
+            best: dict[str, Match] = {}
             for (vector,) in rows:
                 for other, match in _knn(conn, vector, ()).items():
                     if other != ref and (
-                        other not in best or match["rank"] < best[other]["rank"]
+                        other not in best or match.rank < best[other].rank
                     ):
                         best[other] = match
-            ordered = sorted(best.items(), key=lambda item: (item[1]["rank"], item[0]))
+            ordered = sorted(best.items(), key=lambda item: (item[1].rank, item[0]))
             semantic = {
-                other: {**match, "rank": rank}
+                other: replace(match, rank=rank)
                 for rank, (other, match) in enumerate(ordered, 1)
             }
             deadline.check()
@@ -182,13 +218,9 @@ class Searcher:
         conn = self._open()
         try:
             record = self._require_live(ref)
-            row = conn.execute(
-                "SELECT envelope_ref FROM embed_records WHERE record_ref = ?", (ref,)
-            ).fetchone()
-            envelope_ref = row[0] if row else None
-            if envelope_ref is None or not _envelope_live(record, envelope_ref):
+            indexed = _indexed(conn, record)
+            if indexed is None:
                 return {"ref": ref, "indexed": False, "sources": [], "chunks": []}
-            outputs = _outputs(conn, envelope_ref)
             texts = conn.execute(
                 "SELECT source, text FROM source_text WHERE record_ref = ? "
                 + ("AND source = ? " if source else "")
@@ -199,7 +231,7 @@ class Searcher:
             sources = []
             truncated = False
             for name, text in texts:
-                derived = _derived_refs(record, outputs, [name])
+                derived = _derived_refs(record, indexed.outputs, [name])
                 if derived is None:
                     continue
                 if remaining <= 0:
@@ -217,7 +249,7 @@ class Searcher:
             return {
                 "ref": ref,
                 "indexed": True,
-                "envelopeRef": envelope_ref,
+                "envelopeRef": indexed.envelope_ref,
                 "model": self._model,
                 "truncated": truncated,
                 "sources": sources,
@@ -283,20 +315,15 @@ class Searcher:
     def _hits(
         self,
         conn: sqlite3.Connection,
-        lexical: dict[str, dict],
-        semantic: dict[str, dict],
+        lexical: dict[str, Match],
+        semantic: dict[str, Match],
         limit: int,
         deadline: Deadline,
     ) -> dict[str, Any]:
         scores = _fuse(lexical, semantic)
         pool = [ref for ref, _ in scores[: min(3 * limit, MAX_POOL)]]
         live = self._live(pool)
-        dimension = conn.execute(
-            "SELECT value FROM meta WHERE key = 'dimension'"
-        ).fetchone()
-        generation = (
-            f"{SCHEMA_VERSION}:{self._model}:{dimension[0] if dimension else 0}"
-        )
+        generation = f"{SCHEMA_VERSION}:{self._model}:{index_dimension(conn) or 0}"
         score_of = dict(scores)
         hits = []
         for ref in pool:
@@ -305,9 +332,7 @@ class Searcher:
             if ref not in live:
                 continue
             deadline.check()
-            record = self._perkeep(
-                lambda client, ref=ref: RecordContext.load(client, ref)
-            )
+            record = self._load(ref)
             hit = _hit(
                 conn,
                 record,
@@ -319,50 +344,75 @@ class Searcher:
             )
             if hit is not None:
                 hits.append(hit)
-        indexed = conn.execute(
-            "SELECT COUNT(*) FROM embed_records WHERE envelope_ref IS NOT NULL"
-        ).fetchone()[0]
-        return {"results": hits, "indexedRecords": indexed}
+        return {"results": hits, "indexedRecords": _indexed_count(conn)}
+
+
+def _indexed_count(conn: sqlite3.Connection) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM embed_records WHERE envelope_ref IS NOT NULL"
+    ).fetchone()[0]
+
+
+def _indexed(conn: sqlite3.Connection, record: RecordContext) -> Indexed | None:
+    """Return the index's view of a record, or None when Perkeep no longer backs it.
+
+    The embed claim the index used must still be on the record. If it is not,
+    the index is behind Perkeep and its rows for the record are not served.
+    """
+    row = conn.execute(
+        "SELECT r.envelope_ref, r.input_current, e.outputs_json "
+        "FROM embed_records r LEFT JOIN embed_envelopes e ON e.ref = r.envelope_ref "
+        "WHERE r.record_ref = ?",
+        (record.ref,),
+    ).fetchone()
+    if row is None or row[0] is None:
+        return None
+    envelope_ref, input_current, outputs_json = row
+    if envelope_ref not in record.attributes.get("trove-output-embed", ()):
+        return None
+    try:
+        outputs = json.loads(outputs_json) if outputs_json else {}
+    except json.JSONDecodeError:
+        outputs = {}
+    return Indexed(
+        envelope_ref,
+        outputs if isinstance(outputs, dict) else {},
+        bool(input_current),
+    )
 
 
 def _hit(
     conn: sqlite3.Connection,
     record: RecordContext,
-    lexical: dict | None,
-    semantic: dict | None,
+    lexical: Match | None,
+    semantic: Match | None,
     score: float,
     generation: str,
     model: str,
 ) -> dict[str, Any] | None:
-    row = conn.execute(
-        "SELECT envelope_ref, input_current FROM embed_records WHERE record_ref = ?",
-        (record.ref,),
-    ).fetchone()
-    if row is None or row[0] is None or not _envelope_live(record, row[0]):
+    indexed = _indexed(conn, record)
+    if indexed is None:
         return None
-    envelope_ref, input_current = row
-    matched = [m for m in (lexical, semantic) if m is not None]
-    derived = _derived_refs(
-        record, _outputs(conn, envelope_ref), [m["source"] for m in matched]
-    )
+    found = [match for match in (lexical, semantic) if match is not None]
+    derived = _derived_refs(record, indexed.outputs, [m.source for m in found])
     if derived is None:
         return None
     matches = []
     if lexical:
         matches.append(
-            {"type": "lexical", "source": lexical["source"], "snippet": lexical["text"]}
+            {"type": "lexical", "source": lexical.source, "snippet": lexical.text}
         )
-    if semantic:
+    if semantic and semantic.chunk:
         matches.append(
             {
                 "type": "semantic",
                 "chunk": {
-                    "id": semantic["chunk_id"],
-                    "source": semantic["source"],
-                    "start": semantic["start"],
-                    "end": semantic["end"],
+                    "id": semantic.chunk.id,
+                    "source": semantic.chunk.source,
+                    "start": semantic.chunk.start,
+                    "end": semantic.chunk.end,
                 },
-                "snippet": semantic["text"],
+                "snippet": semantic.text,
             }
         )
     method = "hybrid-rrf" if lexical and semantic else matches[0]["type"]
@@ -371,17 +421,17 @@ def _hit(
         "modality": "text",
         "sourceRefs": [record.ref],
         "derivedRefs": derived,
-        "envelopeRef": envelope_ref,
+        "envelopeRef": indexed.envelope_ref,
         "model": model,
         "indexGeneration": generation,
         "score": round(score, 6),
         "ranking": {
             "method": method,
-            "lexicalRank": lexical["rank"] if lexical else None,
-            "semanticRank": semantic["rank"] if semantic else None,
+            "lexicalRank": lexical.rank if lexical else None,
+            "semanticRank": semantic.rank if semantic else None,
         },
         "matches": matches,
-        "stale": not input_current,
+        "stale": not indexed.input_current,
         "record": {
             "title": _clip(next(iter(record.attributes.get("title", ())), None)),
             "url": _clip(next(iter(record.attributes.get("url", ())), None)),
@@ -393,7 +443,7 @@ def _hit(
 
 def _lexical(
     conn: sqlite3.Connection, query: str, sources: Sequence[str]
-) -> dict[str, dict]:
+) -> dict[str, Match]:
     """Rank records by BM25 over source text. The query never reaches FTS syntax."""
     terms = re.findall(r"\w+", query)[:MAX_QUERY_TERMS]
     if not terms:
@@ -407,31 +457,27 @@ def _lexical(
         "ORDER BY bm25(source_fts), t.record_ref, t.source LIMIT ?",
         (match, *sources, LIST_DEPTH),
     ).fetchall()
-    found: dict[str, dict] = {}
+    found: dict[str, Match] = {}
     for ref, source, snippet in rows:
         if ref not in found:
-            found[ref] = {
-                "rank": len(found) + 1,
-                "source": source,
-                "text": snippet[:SNIPPET_CHARS],
-            }
+            found[ref] = Match(len(found) + 1, source, snippet[:SNIPPET_CHARS])
     return found
 
 
 def _semantic(
     conn: sqlite3.Connection, vector: Sequence[float], sources: Sequence[str]
-) -> dict[str, dict]:
-    row = conn.execute("SELECT value FROM meta WHERE key = 'dimension'").fetchone()
-    if row is None:
+) -> dict[str, Match]:
+    dimension = index_dimension(conn)
+    if dimension is None:
         return {}
-    if int(row[0]) != len(vector):
+    if dimension != len(vector):
         raise SearchError("the query embedding does not match the index")
     return _knn(conn, sqlite_vec.serialize_float32(list(vector)), sources)
 
 
 def _knn(
     conn: sqlite3.Connection, vector: bytes, sources: Sequence[str]
-) -> dict[str, dict]:
+) -> dict[str, Match]:
     try:
         rows = conn.execute(
             "SELECT c.record_ref, c.chunk_id, c.source, c.start, c.end, c.preview "
@@ -446,28 +492,26 @@ def _knn(
         if "no such table" in str(error):
             return {}
         raise
-    found: dict[str, dict] = {}
+    found: dict[str, Match] = {}
     for ref, chunk_id, source, start, end, preview in rows:
         if ref not in found:
-            found[ref] = {
-                "rank": len(found) + 1,
-                "chunk_id": chunk_id,
-                "source": source,
-                "start": start,
-                "end": end,
-                "text": preview[:SNIPPET_CHARS],
-            }
+            found[ref] = Match(
+                len(found) + 1,
+                source,
+                preview[:SNIPPET_CHARS],
+                Chunk(chunk_id, source, start, end),
+            )
     return found
 
 
 def _fuse(
-    lexical: dict[str, dict], semantic: dict[str, dict]
+    lexical: dict[str, Match], semantic: dict[str, Match]
 ) -> list[tuple[str, float]]:
     """Reciprocal rank fusion per record, with a fixed tie-break by ref."""
     scores: dict[str, float] = {}
     for ranked in (lexical, semantic):
         for ref, match in ranked.items():
-            scores[ref] = scores.get(ref, 0.0) + 1.0 / (RRF_K + match["rank"])
+            scores[ref] = scores.get(ref, 0.0) + 1.0 / (RRF_K + match.rank)
     return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
 
 
@@ -475,21 +519,6 @@ def _in(column: str, values: Sequence[str]) -> str:
     if not values:
         return ""
     return f"AND {column} IN ({', '.join('?' for _ in values)})"
-
-
-def _outputs(conn: sqlite3.Connection, envelope_ref: str) -> dict[str, str]:
-    row = conn.execute(
-        "SELECT outputs_json FROM embed_envelopes WHERE ref = ?", (envelope_ref,)
-    ).fetchone()
-    try:
-        outputs = json.loads(row[0]) if row and row[0] else {}
-    except json.JSONDecodeError:
-        return {}
-    return outputs if isinstance(outputs, dict) else {}
-
-
-def _envelope_live(record: RecordContext, envelope_ref: str) -> bool:
-    return envelope_ref in record.attributes.get("trove-output-embed", ())
 
 
 def _derived_refs(
@@ -502,7 +531,7 @@ def _derived_refs(
             continue
         tool = source.removeprefix("output:")
         ref = outputs.get(tool)
-        if ref is None or ref not in record.attributes.get(f"trove-output-{tool}", ()):
+        if ref is None or not output_live(record, tool, ref):
             return None
         if ref not in refs:
             refs.append(ref)

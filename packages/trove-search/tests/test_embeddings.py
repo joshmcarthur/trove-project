@@ -3,24 +3,10 @@ import json
 import sqlite3
 import struct
 
-from trove_perkeep import RecordContext
+from search_helpers import Client, envelope, record
 from trove_search.database import create_tables
 from trove_search.embed_envelope import EnvelopeStore
 from trove_search.embed_recorder import index_record, remove_records
-
-
-def record(ref="sha224-" + "r" * 56, envelopes=(), modtime="t1"):
-    return RecordContext(
-        ref=ref,
-        attributes={
-            "trove-output-embed": tuple(envelopes),
-        },
-        file_ref=None,
-        content_ref=None,
-        mime_type=None,
-        file_name=None,
-        modtime=modtime,
-    )
 
 
 def database():
@@ -30,56 +16,6 @@ def database():
     conn.execute("INSERT INTO meta(key, value) VALUES ('model', 'google/test')")
     conn.execute("INSERT INTO meta(key, value) VALUES ('dimension', '3')")
     return conn
-
-
-def envelope(ref, record_ref, fingerprint, model="google/test"):
-    result = {
-        "provider": "openrouter",
-        "model": model,
-        "responseModel": model,
-        "dimension": 3,
-        "precision": "float32",
-        "normalization": "l2",
-        "chunkCount": 1,
-        "chunks": [
-            {
-                "id": "chunk",
-                "source": "attr:title",
-                "start": 0,
-                "end": 4,
-                "preview": "Lamp",
-            }
-        ],
-        "blobs": {
-            "vectors": {
-                "ref": ref,
-                "mimeType": "application/x-trove-float32le",
-                "byteCount": 12,
-            }
-        },
-    }
-    return {
-        "tool": "embed",
-        "toolVersion": "1",
-        "input": {"ref": record_ref},
-        "inputFingerprint": fingerprint,
-        "options": {"model": model},
-        "outputs": {},
-        "result": result,
-    }
-
-
-class Client:
-    def __init__(self, blobs):
-        self.blobs = blobs
-        self.calls = []
-
-    def fetch_blob(self, ref, max_bytes):
-        data = self.blobs[ref]
-        if len(data) > max_bytes:
-            raise ValueError("too large")
-        self.calls.append(ref)
-        return data
 
 
 def test_valid_envelope_indexes_one_chunk():

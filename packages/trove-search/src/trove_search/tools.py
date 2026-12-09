@@ -4,11 +4,11 @@ import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .query import RECORD_REF, SOURCE_NAME, Searcher, SearchError
+from .query import RECORD_REF, SOURCE_NAME, Mode, Searcher, SearchError
 
 MAX_RESPONSE_BYTES = 64 * 1024
 
@@ -22,7 +22,7 @@ class _Input(BaseModel):
 
 class SearchInput(_Input):
     query: Annotated[str, Field(min_length=1, max_length=500)]
-    mode: Literal["lexical", "semantic", "hybrid"] = "hybrid"
+    mode: Mode = "hybrid"
     limit: Annotated[int, Field(ge=1, le=20)] = 10
     sources: list[Source] = Field(default_factory=list, max_length=8)
 
@@ -112,7 +112,11 @@ def call_tool(
 
 
 def render(payload: dict[str, Any] | str, is_error: bool) -> dict[str, Any]:
-    """Build the ``tools/call`` result, cut to ``MAX_RESPONSE_BYTES`` when sent."""
+    """Build the ``tools/call`` result, cut to ``MAX_RESPONSE_BYTES``.
+
+    Whatever the payload holds is dropped from the end until the whole frame
+    fits: hits first, then chunk listings, then source text.
+    """
     if isinstance(payload, dict):
         payload = dict(payload)
     while True:
@@ -122,9 +126,21 @@ def render(payload: dict[str, Any] | str, is_error: bool) -> dict[str, Any]:
             else json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
         )
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}
-        size = len(json.dumps(result, ensure_ascii=False).encode())
-        results = payload.get("results") if isinstance(payload, dict) else None
-        if size <= MAX_RESPONSE_BYTES or not results:
+        if len(json.dumps(result, ensure_ascii=False).encode()) <= MAX_RESPONSE_BYTES:
             return result
-        results.pop()
+        if not isinstance(payload, dict) or not _trim(payload):
+            return {
+                "content": [{"type": "text", "text": "the response is too large"}],
+                "isError": True,
+            }
         payload["truncated"] = True
+
+
+def _trim(payload: dict[str, Any]) -> bool:
+    """Drop the last item of the first non-empty list. False when none is left."""
+    for key in ("results", "chunks", "sources"):
+        items = payload.get(key)
+        if items:
+            payload[key] = items[:-1]
+            return True
+    return False

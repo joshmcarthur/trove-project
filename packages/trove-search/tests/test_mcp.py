@@ -5,7 +5,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from test_query import World, ref
+from search_helpers import World, ref
 from trove_perkeep import PerkeepError
 from trove_search import mcp_http
 from trove_search import plugin as search
@@ -264,6 +264,26 @@ def test_a_large_result_is_cut_to_the_response_limit():
     assert len(json.dumps(result).encode()) <= MAX_RESPONSE_BYTES
     assert json.loads(text)["truncated"] is True
     assert 0 < len(json.loads(text)["results"]) < 100
+
+
+def test_a_context_full_of_escaped_text_is_cut_to_the_response_limit():
+    quotes = '"' * 8000
+    payload = {
+        "sources": [{"source": "attr:notes", "text": quotes} for _ in range(3)],
+        "chunks": [{"id": str(n), "preview": '"' * 160} for n in range(50)],
+    }
+
+    result = render(payload, False)
+
+    assert len(json.dumps(result).encode()) <= MAX_RESPONSE_BYTES
+    assert json.loads(result["content"][0]["text"])["truncated"] is True
+
+
+def test_a_payload_that_cannot_be_cut_becomes_an_error():
+    result = render("x" * (MAX_RESPONSE_BYTES + 1), False)
+
+    assert result["isError"] is True
+    assert len(json.dumps(result).encode()) <= MAX_RESPONSE_BYTES
 
 
 def free_port():

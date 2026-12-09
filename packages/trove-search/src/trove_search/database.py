@@ -17,6 +17,18 @@ class DimensionMismatchError(ValueError):
         self.dimension = dimension
 
 
+def index_dimension(conn: sqlite3.Connection) -> int | None:
+    """The embedding dimension the index holds, or None while it is empty."""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'dimension'").fetchone()
+    return None if row is None else int(row[0])
+
+
+def _load_vec(conn: sqlite3.Connection) -> None:
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
+
+
 def create_database_file(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
@@ -106,14 +118,12 @@ def ensure_vec_dimension(
     dimension: int,
 ) -> None:
     model_row = conn.execute("SELECT value FROM meta WHERE key = 'model'").fetchone()
-    dimension_row = conn.execute(
-        "SELECT value FROM meta WHERE key = 'dimension'"
-    ).fetchone()
+    held = index_dimension(conn)
     if model_row is not None and model_row[0] != model:
         raise ValueError("embedding model changed")
-    if dimension_row is not None and int(dimension_row[0]) != dimension:
+    if held is not None and held != dimension:
         raise DimensionMismatchError(dimension)
-    if dimension_row is None:
+    if held is None:
         conn.execute(
             "INSERT INTO meta(key, value) VALUES ('dimension', ?)",
             (str(dimension),),
@@ -127,9 +137,7 @@ def _connect(path: Path) -> sqlite3.Connection:
     try:
         conn.execute("PRAGMA busy_timeout = 30000")
         conn.execute("PRAGMA journal_mode = WAL")
-        conn.enable_load_extension(True)
-        sqlite_vec.load(conn)
-        conn.enable_load_extension(False)
+        _load_vec(conn)
         conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
     except sqlite3.DatabaseError:
         conn.close()
@@ -153,11 +161,9 @@ def open_database(path: Path, model: str) -> sqlite3.Connection:
     if version != SCHEMA_VERSION or (model_row and model_row[0] != model):
         reset_database(conn, model)
     else:
-        dimension_row = conn.execute(
-            "SELECT value FROM meta WHERE key = 'dimension'"
-        ).fetchone()
-        if dimension_row is not None:
-            create_vec_table(conn, int(dimension_row[0]))
+        held = index_dimension(conn)
+        if held is not None:
+            create_vec_table(conn, held)
         conn.commit()
     return conn
 
@@ -179,9 +185,7 @@ def open_readonly(path: Path, model: str) -> sqlite3.Connection:
     except sqlite3.Error as error:
         raise IndexUnavailableError("index cannot be opened") from error
     try:
-        conn.enable_load_extension(True)
-        sqlite_vec.load(conn)
-        conn.enable_load_extension(False)
+        _load_vec(conn)
         conn.execute("PRAGMA query_only = ON")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         row = conn.execute("SELECT value FROM meta WHERE key = 'model'").fetchone()

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 import sqlite_vec
-from test_embeddings import envelope
+from search_helpers import envelope
 from trove_perkeep import (
     Monitor,
     PerkeepClient,
