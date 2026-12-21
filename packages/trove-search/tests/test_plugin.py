@@ -5,7 +5,7 @@ import sqlite3
 import struct
 
 import pytest
-from test_embeddings import Client, envelope, record
+from search_helpers import Client, envelope, record
 from trove_perkeep import PerkeepError, load_plugins
 from trove_perkeep.monitor import parse_args
 from trove_search import plugin as search

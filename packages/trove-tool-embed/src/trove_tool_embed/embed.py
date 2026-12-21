@@ -4,6 +4,7 @@ import hashlib
 import math
 import os
 import struct
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Annotated
 
@@ -74,9 +75,9 @@ def embed(tool_input: ToolInput) -> ToolOutput:
         raise ValueError("TROVE_EMBED_MODEL is required")
     if options.model != configured_model:
         raise ValueError("embed model options must match TROVE_EMBED_MODEL")
-    api_key = _api_key()
+    api_key = embed_api_key()
 
-    sources = _sources(tool_input)
+    sources = embed_sources(tool_input.record.attributes, tool_input.outputs)
     text = "\n".join(source["text"] for source in sources)
     if not text:
         raise ValueError("embed has no text to embed")
@@ -87,20 +88,9 @@ def embed(tool_input: ToolInput) -> ToolOutput:
     if len(chunks) > MAX_CHUNK_COUNT:
         raise ValueError(f"embed exceeds {MAX_CHUNK_COUNT} chunks")
 
-    response = OpenRouterClient(
-        api_key,
-        API_BASE,
-        PROVIDER_TIMEOUT,
-    ).post(
-        "embeddings",
-        {
-            "model": configured_model,
-            "input": [chunk["text"] for chunk in chunks],
-        },
+    result_model, vectors, response = embed_texts(
+        [chunk["text"] for chunk in chunks], configured_model, api_key
     )
-
-    result_model, vectors = _validate_response(response, configured_model, len(chunks))
-    vectors = [_normalize(vector) for vector in vectors]
     dimension = len(vectors[0])
     blob = struct.pack(
         f"<{dimension * len(vectors)}f",
@@ -143,7 +133,7 @@ def embed(tool_input: ToolInput) -> ToolOutput:
     )
 
 
-def _api_key() -> str:
+def embed_api_key() -> str:
     api_key = os.environ.get("TROVE_EMBED_API_KEY")
     api_key_file = os.environ.get("TROVE_EMBED_API_KEY_FILE")
     if api_key:
@@ -157,17 +147,35 @@ def _api_key() -> str:
     return value
 
 
-def _sources(tool_input: ToolInput) -> list[dict[str, str]]:
+def embed_texts(
+    texts: list[str], model: str, api_key: str, timeout: float = PROVIDER_TIMEOUT
+) -> tuple[str, list[list[float]], dict]:
+    """Embed texts with the hosted provider.
+
+    Returns the resolved model, one L2-normalised vector per text, and the raw
+    response (for cost and diagnostics). Used by the tool and by search queries,
+    so documents and queries share one definition of a vector.
+    """
+    response = OpenRouterClient(api_key, API_BASE, timeout).post(
+        "embeddings", {"model": model, "input": texts}
+    )
+    result_model, vectors = _validate_response(response, model, len(texts))
+    return result_model, [_normalize(vector) for vector in vectors], response
+
+
+def embed_sources(
+    attributes: Mapping[str, Sequence[str]], outputs: Mapping[str, object]
+) -> list[dict[str, str]]:
+    """Return the text sources embed reads: attributes, then earlier outputs."""
     sources = []
     for name in ("title", "notes", "url"):
-        values = tool_input.record.attributes.get(name, ())
-        for value in values:
+        for value in attributes.get(name, ()):
             text = str(value).strip()
             if text:
                 sources.append({"source": f"attr:{name}", "text": text})
 
-    for name in sorted(tool_input.outputs):
-        text = _output_text(tool_input.outputs[name])
+    for name in sorted(outputs):
+        text = _output_text(outputs[name])
         if len(text.split()) >= MIN_DERIVED_TEXT_WORDS:
             sources.append({"source": f"output:{name}", "text": text})
     return sources

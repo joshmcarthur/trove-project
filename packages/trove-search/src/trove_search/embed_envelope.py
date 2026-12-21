@@ -9,6 +9,11 @@ from trove_tool_embed import EMBED, EmbedResult
 VECTOR_MIME = "application/x-trove-float32le"
 
 
+def output_live(record: RecordContext, tool: str, ref: str) -> bool:
+    """Whether the record still carries this ``trove-output-<tool>`` claim."""
+    return ref in record.attributes.get(f"trove-output-{tool}", ())
+
+
 class EnvelopeStore:
     def cache(
         self,
@@ -123,8 +128,8 @@ class EnvelopeStore:
                 continue
             if not isinstance(outputs, dict):
                 continue
-            if any(
-                source_ref not in record.attributes.get(f"trove-output-{name}", ())
+            if not all(
+                output_live(record, name, source_ref)
                 for name, source_ref in outputs.items()
             ):
                 continue

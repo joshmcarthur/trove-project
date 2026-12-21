@@ -1,4 +1,4 @@
-from .monitor import Monitor
+from .monitor import Monitor, client_factory
 from .pending_search import (
     PendingSearchWatch,
     considered_refs,
@@ -33,6 +33,7 @@ __all__ = [
     "SearchWatch",
     "Service",
     "Subscriber",
+    "client_factory",
     "considered_refs",
     "load_plugins",
     "pending_query",

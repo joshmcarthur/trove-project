@@ -9,12 +9,12 @@ Completed directions include:
 - Policy, tool, and derived claims.
 - Derived colour and OCR tool images.
 - Production-shaped acceptance and migration gate.
+- Private MCP search server over HTTP (see the Perkeep sidecar README).
 
 Later work requires separate evidence and approval:
 
-1. MCP add-on.
-2. Regions and crops.
-3. Embeddings and corrections.
-4. PDF, webpage, and video tool expansion.
-5. Real collection migration and cutover.
-6. Purge and rollback automation.
+1. Regions and crops.
+2. Image embeddings and search corrections.
+3. PDF, webpage, and video tool expansion.
+4. Real collection migration and cutover.
+5. Purge and rollback automation.
