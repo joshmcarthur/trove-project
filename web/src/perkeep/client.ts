@@ -1,0 +1,165 @@
+import { sha224 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+
+import type {
+  Claim,
+  ClaimType,
+  Discovery,
+  Meta,
+  SearchPage,
+  SearchQuery,
+} from './types';
+
+export class PerkeepError extends Error {
+  constructor(
+    readonly operation: string,
+    detail: string,
+    readonly status?: number,
+  ) {
+    super(`${operation}: ${detail}`);
+    this.name = 'PerkeepError';
+  }
+}
+
+export function blobRef(bytes: Uint8Array): string {
+  return `sha224-${bytesToHex(sha224(bytes))}`;
+}
+
+/** Discovery paths must stay on this origin, or credentials would leave it. */
+function requireLocal(path: unknown, name: string): string {
+  if (typeof path !== 'string' || !path.startsWith('/') || /^\/[/\\]/.test(path)) {
+    throw new PerkeepError('discover', `${name} is not origin-relative`);
+  }
+  return path;
+}
+
+export class PerkeepClient {
+  private constructor(
+    readonly config: Discovery,
+    private readonly fetch: typeof globalThis.fetch,
+  ) {}
+
+  /** The browser adds the owner's Basic credentials to same-origin requests. */
+  static async discover(
+    fetch: typeof globalThis.fetch = globalThis.fetch.bind(globalThis),
+  ): Promise<PerkeepClient> {
+    const response = await fetch('/?camli.mode=config', {
+      headers: { Accept: 'text/x-camli-configuration' },
+    });
+    if (!response.ok) {
+      throw new PerkeepError('discover', response.statusText, response.status);
+    }
+    const config = (await response.json()) as Discovery;
+    requireLocal(config.blobRoot, 'blobRoot');
+    requireLocal(config.searchRoot, 'searchRoot');
+    requireLocal(config.uiRoot, 'uiRoot');
+    requireLocal(config.uploadHelper, 'uploadHelper');
+    requireLocal(config.signing?.signHandler, 'signHandler');
+    return new PerkeepClient(config, fetch);
+  }
+
+  private async request(
+    operation: string,
+    url: string,
+    init?: RequestInit,
+  ): Promise<Response> {
+    const response = await this.fetch(url, init);
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 500);
+      throw new PerkeepError(operation, detail, response.status);
+    }
+    return response;
+  }
+
+  private searchUrl(endpoint: string): string {
+    return `${this.config.searchRoot}camli/search/${endpoint}`;
+  }
+
+  async query(query: SearchQuery): Promise<SearchPage> {
+    const response = await this.request('query', this.searchUrl('query'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+    });
+    const body = (await response.json()) as {
+      blobs: { blob: string }[] | null;
+      description?: { meta: Meta };
+      continue?: string;
+    };
+    return {
+      refs: (body.blobs ?? []).map((hit) => hit.blob),
+      meta: body.description?.meta ?? {},
+      next: body.continue,
+    };
+  }
+
+  /** Every page of a query, in order. Stop iterating to stop fetching. */
+  async *pages(query: SearchQuery): AsyncGenerator<SearchPage> {
+    let next = query.continue;
+    do {
+      const page = await this.query({ ...query, continue: next });
+      yield page;
+      next = page.next;
+    } while (next);
+  }
+
+  /** `at` shows the record as it was at that time. */
+  async describe(ref: string, options: { depth?: number; at?: string } = {}): Promise<Meta> {
+    const params = new URLSearchParams({ blobref: ref });
+    if (options.depth) params.set('depth', String(options.depth));
+    if (options.at) params.set('at', options.at);
+    const response = await this.request('describe', this.searchUrl(`describe?${params}`));
+    return ((await response.json()) as { meta: Meta }).meta;
+  }
+
+  async claims(permanode: string): Promise<Claim[]> {
+    const params = new URLSearchParams({ permanode });
+    const response = await this.request('claims', this.searchUrl(`claims?${params}`));
+    return ((await response.json()) as { claims: Claim[] | null }).claims ?? [];
+  }
+
+  async uploadBlob(text: string): Promise<string> {
+    const bytes = utf8ToBytes(text);
+    const ref = blobRef(bytes);
+    const form = new FormData();
+    form.append(ref, new Blob([text]), ref);
+    const response = await this.request('upload', `${this.config.blobRoot}camli/upload`, {
+      method: 'POST',
+      body: form,
+    });
+    const body = (await response.json()) as { received?: { blobRef: string }[] };
+    if (!body.received?.some((blob) => blob.blobRef === ref)) {
+      throw new PerkeepError('upload', `${ref} was not confirmed`);
+    }
+    return ref;
+  }
+
+  /** Perkeep signs with the owner's key. The signed text is the blob. */
+  private async signAndUpload(schema: Record<string, string | number>): Promise<string> {
+    const unsigned = {
+      camliVersion: 1,
+      camliSigner: this.config.signing.publicKeyBlobRef,
+      ...schema,
+    };
+    const response = await this.request('sign', this.config.signing.signHandler, {
+      method: 'POST',
+      body: new URLSearchParams({ json: JSON.stringify(unsigned) }),
+    });
+    return this.uploadBlob(await response.text());
+  }
+
+  createPermanode(): Promise<string> {
+    return this.signAndUpload({ camliType: 'permanode', random: crypto.randomUUID() });
+  }
+
+  claim(permanode: string, type: ClaimType, attribute: string, value: string): Promise<string> {
+    return this.signAndUpload({
+      camliType: 'claim',
+      claimDate: new Date().toISOString(),
+      permaNode: permanode,
+      claimType: type,
+      attribute,
+      value,
+    });
+  }
+}

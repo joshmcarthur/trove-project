@@ -5,13 +5,17 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
     "watch": "vite build --watch"
   },
   "dependencies": {
+    "@noble/hashes": "^2.5.1",
     "lit": "^3.3.3"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }

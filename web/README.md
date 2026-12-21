@@ -33,6 +33,15 @@ PERKEEP_PASSWORD=$(docker compose -p trove-dev -f deploy/perkeep/compose.yaml ex
 
 `npm --prefix web run watch` rebuilds on each change. Reload the page.
 
+## Test
+
+```bash
+npm --prefix web test
+```
+
+The test that needs a real Perkeep runs only with `PERKEEP_ORIGIN` and
+`PERKEEP_PASSWORD` set. It writes records, so point it at the throwaway stack.
+
 ## Deploy
 
 Add `-f compose.web.yaml` to the sidecar's Compose command after a build. See
