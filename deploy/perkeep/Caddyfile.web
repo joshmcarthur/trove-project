@@ -1,0 +1,20 @@
+# Caddyfile plus the web/ app at /feed/. Used by compose.web.yaml.
+{
+	admin off
+}
+
+:8080 {
+	redir /feed /feed/
+	handle_path /feed/* {
+		header {
+			Content-Security-Policy "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+		}
+		root * /srv/feed
+		file_server
+	}
+	handle {
+		reverse_proxy perkeep:3179
+	}
+}

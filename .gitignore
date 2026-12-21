@@ -21,3 +21,6 @@ blobs/
 media/
 staticfiles/
 site/
+
+node_modules/
+web/dist/
