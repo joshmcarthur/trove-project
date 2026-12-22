@@ -104,6 +104,7 @@ class Chips extends LitElement {
           >${label}</a
         >`,
       )}
+      <a href=${printRoute({ view: 'hidden' })}>Hidden</a>
     </nav>`;
   }
 

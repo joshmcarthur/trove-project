@@ -1,6 +1,7 @@
 import './views/compose';
 import './views/detail';
 import './views/feed';
+import './views/hidden';
 import './views/searchbar';
 import './views/toast';
 
@@ -277,6 +278,9 @@ class App extends LitElement {
             @pk-photos=${(event: CustomEvent<Item[]>) => (this.photos = event.detail)}
           ></pk-feed>
         </div>
+        ${route.view === 'hidden'
+          ? html`<pk-hidden .client=${client} .registry=${this.registry}></pk-hidden>`
+          : nothing}
         ${route.view === 'item'
           ? html`<pk-detail
               .client=${client}

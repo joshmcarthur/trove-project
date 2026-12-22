@@ -1,6 +1,7 @@
 /** The elements of the built-in handlers. They use only the public contract. */
 import { LitElement, html, nothing } from 'lit';
 
+import { isHidden } from '../model/item';
 import type { Context, HandlerApi, Item } from './contract';
 import { card, cardStyles, download, fileSize, opens, safeHref, tile, titleOf } from './parts';
 
@@ -140,7 +141,7 @@ class Post extends BuiltIn {
 
 class Album extends BuiltIn {
   render() {
-    const members = this.item.attrs.camliMember ?? [];
+    const members = (this.item.attrs.camliMember ?? []).filter((ref) => !isHidden(this.api.lookup(ref)));
     return card(
       'Album',
       members.length === 1 ? '1 item' : `${members.length} items`,

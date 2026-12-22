@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { toItem } from '../src/model/item';
+import { isHidden, toItem } from '../src/model/item';
 import type { FileInfo, Meta } from '../src/perkeep/types';
 
 function meta(attr: Record<string, string[]>, file?: Partial<FileInfo>): Meta {
@@ -53,5 +53,14 @@ describe('toItem', () => {
 
   it('ignores an attribute date that is not RFC 3339', () => {
     expect(toItem('p', meta({ startDate: ['2020-01-01'] }))?.date).toBe('2026-05-05T00:00:00Z');
+  });
+});
+
+describe('isHidden', () => {
+  it('is true only for a record that is set to hide', () => {
+    const item = (attr: Record<string, string[]>) => toItem('p', { p: { blobRef: 'p', permanode: { attr } } });
+    expect(isHidden(item({ camliDefVis: ['hide'] }))).toBe(true);
+    expect(isHidden(item({}))).toBe(false);
+    expect(isHidden(undefined)).toBe(false);
   });
 });

@@ -16,7 +16,7 @@ const QUERY: SearchQuery = {
   limit: 50,
 };
 
-class Feed extends LitElement {
+export class Feed extends LitElement {
   static properties = {
     store: { attribute: false },
     api: { attribute: false },
@@ -75,7 +75,22 @@ class Feed extends LitElement {
     super.disconnectedCallback();
   }
 
-  private readonly isPhoto = (item: Item) => {
+  /** What the list asks Perkeep for. */
+  protected constraint(): object {
+    return constraintFor(this.search);
+  }
+
+  /** Whether a loaded record is still shown. A write can hide it, and Undo show it. */
+  protected lists(item: Item): boolean {
+    return !isHidden(item);
+  }
+
+  private get visible(): Item[] {
+    return this.items.filter((item) => this.lists(item));
+  }
+
+  /** Whether the photos of one day share a card. */
+  protected readonly groups = (item: Item): boolean => {
     const handler = this.registry.pick(item);
     return !!handler?.builtin && handler.manifest.id === 'photo';
   };
@@ -114,7 +129,7 @@ class Feed extends LitElement {
     const address = printRoute({ view: 'feed', ...this.search });
     if (address === this.shown) return;
     this.shown = address;
-    this.query = { ...QUERY, constraint: constraintFor(this.search) };
+    this.query = { ...QUERY, constraint: this.constraint() };
     this.searches++;
     this.dates = new Map();
     this.next = undefined;
@@ -180,7 +195,7 @@ class Feed extends LitElement {
     );
   }
 
-  private entry(entry: Entry) {
+  protected entry(entry: Entry): unknown {
     if (entry.photos) return this.photos(entry.items);
     return html`<pk-handler
       .api=${this.api}
@@ -198,7 +213,10 @@ class Feed extends LitElement {
     }
     if (this.loading) return html`<p role="status">Loading…</p>`;
     if (this.next) return html`<button class="more" @click=${() => this.load()}>Load more</button>`;
-    if (this.items.length) return nothing;
+    return this.visible.length ? nothing : this.empty();
+  }
+
+  protected empty() {
     if (!this.search.q && this.search.chip === 'all') return html`<p>Nothing here yet.</p>`;
     return html`<p role="status">Nothing matches. The text inside files is not searchable.</p>`;
   }
