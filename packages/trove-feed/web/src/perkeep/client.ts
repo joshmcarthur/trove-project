@@ -104,11 +104,12 @@ export class PerkeepClient {
   }
 
   /** `at` shows the record as it was at that time. */
-  async describe(ref: string, options: { depth?: number; at?: string } = {}): Promise<Meta> {
-    const params = new URLSearchParams({ blobref: ref });
-    if (options.depth) params.set('depth', String(options.depth));
-    if (options.at) params.set('at', options.at);
-    const response = await this.request('describe', this.searchUrl(`describe?${params}`));
+  async describe(ref: string, options: SearchQuery['describe'] = {}): Promise<Meta> {
+    const response = await this.request('describe', this.searchUrl('describe'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ blobref: ref, ...options }),
+    });
     return ((await response.json()) as { meta: Meta }).meta;
   }
 
@@ -116,6 +117,12 @@ export class PerkeepClient {
     const params = new URLSearchParams({ permanode });
     const response = await this.request('claims', this.searchUrl(`claims?${params}`));
     return ((await response.json()) as { claims: Claim[] | null }).claims ?? [];
+  }
+
+  /** The text of a schema blob. */
+  async schema(ref: string): Promise<string> {
+    const url = `${this.config.blobRoot}camli/${encodeURIComponent(ref)}`;
+    return (await this.request('blob', url)).text();
   }
 
   /** A file's bytes, or only the first `length` of them. */

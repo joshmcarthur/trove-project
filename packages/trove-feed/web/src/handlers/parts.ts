@@ -23,9 +23,32 @@ export function fileSize(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
-export function card(kind: string, detail: string | undefined, body: unknown, variant = '') {
+/** Attributes not listed as fields: Perkeep's own, ours, and the title. */
+export const hidden = (attr: string) => attr === 'title' || attr.startsWith('camli') || attr.startsWith('trove-');
+
+/** A click listener that asks the app to open a record. */
+export const opens = (ref: string) => (event: Event) =>
+  event.currentTarget!.dispatchEvent(new CustomEvent('pk-open', { detail: { ref }, bubbles: true, composed: true }));
+
+/** A square that opens a record: its thumbnail, or else its title. */
+export function tile(api: HandlerApi, item: Item, px: number) {
+  const src = api.thumbnailUrl(item, px);
+  return html`<button class="tile" type="button" aria-label=${`Open ${titleOf(item)}`} @click=${opens(item.ref)}>
+    ${src ? html`<img src=${src} alt="" loading="lazy" />` : titleOf(item)}
+  </button>`;
+}
+
+/** `open` is the record the card opens. A card without it has no Open button. */
+export function card(kind: string, detail: string | undefined, body: unknown, variant = '', open?: Item) {
   return html`<article class=${variant}>
-    <p class="kind">${kind}${detail ? ` · ${detail}` : ''}</p>
+    <div class="top">
+      <p class="kind">${kind}${detail ? ` · ${detail}` : ''}</p>
+      ${open
+        ? html`<button class="open" type="button" aria-label=${`Open ${titleOf(open)}`} @click=${opens(open.ref)}>
+            Open
+          </button>`
+        : nothing}
+    </div>
     ${body}
   </article>`;
 }
@@ -49,10 +72,37 @@ export const cardStyles = css`
   article.generic {
     border: 1px dashed #999;
   }
+  .top {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
   .kind {
-    margin: 0 0 8px;
+    margin: 0;
     color: #666;
     font-size: 12px;
+  }
+  .open,
+  .zoom,
+  .tile {
+    font: inherit;
+    color: var(--pk-text);
+    cursor: pointer;
+  }
+  .open {
+    min-width: 56px;
+    min-height: 32px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: var(--pk-surface);
+  }
+  .zoom {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
   }
   h3 {
     margin: 0 0 8px;
@@ -78,7 +128,8 @@ export const cardStyles = css`
     text-decoration: none;
   }
   @media (max-width: 600px) {
-    .button {
+    .button,
+    .open {
       min-height: 44px;
     }
   }
@@ -110,12 +161,24 @@ export const cardStyles = css`
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
   }
-  .members > * {
-    width: 100%;
+  .tile {
+    display: block;
+    position: relative;
     aspect-ratio: 1;
-    object-fit: cover;
+    min-width: 0;
+    padding: 4px;
+    border: 0;
+    border-radius: 4px;
     overflow: hidden;
-    margin: 0;
+    background: var(--pk-select);
     font-size: 12px;
+  }
+  .tile img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    object-fit: cover;
   }
 `;

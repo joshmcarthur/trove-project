@@ -5,7 +5,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { createApi } from '../handlers/api';
 import { registry } from '../handlers/builtin';
 import type { HandlerApi, Item } from '../handlers/contract';
-import { card, cardStyles, titleOf } from '../handlers/parts';
+import { card, cardStyles, opens, tile, titleOf } from '../handlers/parts';
 import { type Entry, groupDays } from '../model/days';
 import { toItem } from '../model/item';
 import type { PerkeepClient } from '../perkeep/client';
@@ -69,7 +69,11 @@ class Feed extends LitElement {
     void this.load();
   }
 
-  protected updated() {
+  protected updated(changed: Map<string, unknown>) {
+    // The photo viewer moves through these.
+    if (changed.has('items')) {
+      this.dispatchEvent(new CustomEvent('pk-photos', { detail: this.items.filter(isPhoto) }));
+    }
     // Observing again reports a button that is still in view after a page.
     this.observer?.disconnect();
     const more = this.renderRoot.querySelector('.more');
@@ -105,11 +109,17 @@ class Feed extends LitElement {
       'Photos',
       `${items.length}`,
       html`<div class="group n${shown.length + (rest ? 1 : 0)}">
-        ${shown.map(
-          (item, index) =>
-            html`<img src=${this.api!.thumbnailUrl(item, index ? 300 : 1200)} alt=${titleOf(item)} loading="lazy" />`,
-        )}
-        ${rest ? html`<span>+${rest}</span>` : nothing}
+        ${shown.map((item, index) => tile(this.api!, item, index ? 300 : 1200))}
+        ${rest
+          ? html`<button
+              class="tile more-photos"
+              type="button"
+              aria-label=${`Open ${titleOf(items[shown.length]!)}, and ${rest - 1} more`}
+              @click=${opens(items[shown.length]!.ref)}
+            >
+              +${rest}
+            </button>`
+          : nothing}
       </div>`,
     );
   }
@@ -177,28 +187,18 @@ class Feed extends LitElement {
       .group.n4 {
         grid-template-columns: repeat(3, minmax(0, 1fr));
       }
-      .group > * {
-        width: 100%;
-        height: 100%;
-        aspect-ratio: 1;
-        object-fit: cover;
-      }
       .group > :first-child {
         grid-column: 1 / -1;
         aspect-ratio: 16 / 9;
       }
-      .group span {
-        display: grid;
-        place-items: center;
-        background: var(--pk-select);
-        border-radius: 4px;
+      .group .more-photos {
         font-size: 18px;
       }
       footer {
         margin-top: 16px;
         text-align: center;
       }
-      button {
+      footer button {
         min-height: 44px;
         padding: 0 20px;
         border: 1px solid #ccc;

@@ -2,7 +2,7 @@
 import { LitElement, html, nothing } from 'lit';
 
 import type { Context, HandlerApi, Item } from './contract';
-import { card, cardStyles, download, fileSize, safeHref, titleOf } from './parts';
+import { card, cardStyles, download, fileSize, opens, safeHref, tile, titleOf } from './parts';
 
 class BuiltIn extends LitElement {
   static properties = {
@@ -30,7 +30,12 @@ class Photo extends BuiltIn {
     return card(
       'Photo',
       item.file?.name,
-      html`<img src=${api.thumbnailUrl(item, 1200)} alt=${titleOf(item)} loading="lazy" />${this.caption()}`,
+      html`<button class="zoom" type="button" aria-label=${`Open ${titleOf(item)}`} @click=${opens(item.ref)}>
+          <img src=${api.thumbnailUrl(item, 1200)} alt=${titleOf(item)} loading="lazy" />
+        </button>
+        ${this.caption()}`,
+      '',
+      item,
     );
   }
 }
@@ -41,6 +46,8 @@ class Video extends BuiltIn {
       'Video',
       this.item.file?.name,
       html`<video controls preload="metadata" src=${this.api.fileUrl(this.item)}></video>${this.caption()}`,
+      '',
+      this.item,
     );
   }
 }
@@ -51,6 +58,8 @@ class Audio extends BuiltIn {
       'Audio',
       this.item.file?.name,
       html`<audio controls preload="metadata" src=${this.api.fileUrl(this.item)}></audio>${this.caption()}`,
+      '',
+      this.item,
     );
   }
 }
@@ -62,6 +71,8 @@ class Pdf extends BuiltIn {
       'Document',
       item.file ? `PDF · ${fileSize(item.file.size)}` : 'PDF',
       html`<h3>${titleOf(item)}</h3>${download(this.api, item)}`,
+      '',
+      item,
     );
   }
 }
@@ -77,6 +88,8 @@ class Link extends BuiltIn {
       href
         ? html`<h3><a href=${href} rel="noreferrer">${title}</a></h3><p>${url}</p>`
         : html`<h3>${title}</h3><p>${url}</p>`,
+      '',
+      this.item,
     );
   }
 }
@@ -103,6 +116,8 @@ class Note extends BuiltIn {
       undefined,
       html`${this.item.title ? html`<h3>${this.item.title}</h3>` : nothing}
         <p class="text">${this.body ?? 'Loading…'}</p>`,
+      '',
+      this.item,
     );
   }
 }
@@ -117,6 +132,8 @@ class Post extends BuiltIn {
       html`${item.title ? html`<h3>${item.title}</h3>` : nothing}
         <p class="text">${this.api.plainText(item.attrs.content?.join('\n') ?? '')}</p>
         ${href ? html`<p><a href=${href} rel="noreferrer">Original</a></p>` : nothing}`,
+      '',
+      item,
     );
   }
 }
@@ -129,16 +146,14 @@ class Album extends BuiltIn {
       members.length === 1 ? '1 item' : `${members.length} items`,
       html`<h3>${titleOf(this.item)}</h3>
         <div class="members">${members.slice(0, 4).map((ref) => this.member(ref))}</div>`,
+      '',
+      this.item,
     );
   }
 
   private member(ref: string) {
     const member = this.api.lookup(ref);
-    if (!member) return nothing;
-    const src = this.api.thumbnailUrl(member, 300);
-    return src
-      ? html`<img src=${src} alt=${titleOf(member)} loading="lazy" />`
-      : html`<p>${titleOf(member)}</p>`;
+    return member ? tile(this.api, member, 300) : nothing;
   }
 }
 
