@@ -26,7 +26,7 @@ class Rpc:
         if token is not None:
             sent["Authorization"] = f"Bearer {token}"
         connection.request(
-            "POST", "/mcp", body if raw else json.dumps(body).encode(), sent
+            "POST", "/trove/mcp", body if raw else json.dumps(body).encode(), sent
         )
         response = connection.getresponse()
         data = response.read()
@@ -167,11 +167,11 @@ def test_only_post_to_mcp_is_served(serve):
     rpc, _ = serve()
 
     get = http.client.HTTPConnection("127.0.0.1", rpc.port, timeout=5)
-    get.request("GET", "/mcp", headers={"Authorization": f"Bearer {TOKEN}"})
+    get.request("GET", "/trove/mcp", headers={"Authorization": f"Bearer {TOKEN}"})
     other = http.client.HTTPConnection("127.0.0.1", rpc.port, timeout=5)
     other.request(
         "POST",
-        "/other",
+        "/trove/mcp/other",
         b"{}",
         {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
     )
@@ -188,7 +188,7 @@ def test_body_size_is_bounded_and_needs_a_length(serve):
     big, _ = rpc.post(b"x" * (mcp_http.MAX_BODY_BYTES + 1), raw=True)
     sock = socket.create_connection(("127.0.0.1", rpc.port), timeout=5)
     sock.sendall(
-        f"POST /mcp HTTP/1.0\r\nAuthorization: Bearer {TOKEN}\r\n"
+        f"POST /trove/mcp HTTP/1.0\r\nAuthorization: Bearer {TOKEN}\r\n"
         "Content-Type: application/json\r\n\r\n".encode()
     )
     status_line = sock.recv(100).split(b"\r\n")[0]

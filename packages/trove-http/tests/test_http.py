@@ -48,17 +48,18 @@ def serve():
 def test_a_request_reaches_the_mount_that_owns_its_path(serve):
     port, _ = serve(Mount("/a", echo), Mount("/a/b", echo))
 
-    assert get(port, "/a")[1] == "/a|"
-    assert get(port, "/a/x")[1] == "/a|/x"
-    assert get(port, "/a/b/x")[1] == "/a/b|/x"
-    assert get(port, "/ab")[0].status == 404
-    assert get(port, "/a")[0].getheader("Server") == "trove"
+    assert get(port, "/trove/a")[1] == "/trove/a|"
+    assert get(port, "/trove/a/x")[1] == "/trove/a|/x"
+    assert get(port, "/trove/a/b/x")[1] == "/trove/a/b|/x"
+    assert get(port, "/trove/ab")[0].status == 404
+    assert get(port, "/a")[0].status == 404
+    assert get(port, "/trove/a")[0].getheader("Server") == "trove"
 
 
 def test_a_failing_app_gives_500_and_logs_no_message(serve, capsys):
     port, _ = serve(Mount("/a", broken))
 
-    response, body = get(port, "/a")
+    response, body = get(port, "/trove/a")
 
     logged = capsys.readouterr().err
     assert (response.status, body) == (500, "")
@@ -71,11 +72,11 @@ def test_connections_beyond_the_cap_get_503(serve):
     for _ in range(server.MAX_CONNECTIONS):
         running._slots.acquire()
 
-    assert get(port, "/a")[0].status == 503
+    assert get(port, "/trove/a")[0].status == 503
 
     for _ in range(server.MAX_CONNECTIONS):
         running._slots.release()
-    assert get(port, "/a")[0].status == 200
+    assert get(port, "/trove/a")[0].status == 200
 
 
 @pytest.mark.parametrize("prefix", ["", "/", "a", "/a/"])
@@ -130,7 +131,7 @@ def test_the_service_serves_and_stops(monkeypatch):
     (service,) = http_plugin._services(SimpleNamespace(http_bind=f"127.0.0.1:{port}"))
     service.start()
     try:
-        assert get(port, "/a")[0].status == 200
+        assert get(port, "/trove/a")[0].status == 200
     finally:
         service.stop()
     with pytest.raises(OSError):

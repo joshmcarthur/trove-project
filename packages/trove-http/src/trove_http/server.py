@@ -13,6 +13,7 @@ from typing import Any
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer
 from wsgiref.types import StartResponse, WSGIApplication, WSGIEnvironment
 
+PREFIX = "/trove"
 MAX_CONNECTIONS = 32
 SOCKET_TIMEOUT = 10.0
 
@@ -23,9 +24,9 @@ def log(message: str) -> None:
 
 @dataclass(frozen=True)
 class Mount:
-    """A WSGI app served at ``prefix`` and everything below it.
+    """A WSGI app served at ``/trove`` + ``prefix`` and everything below it.
 
-    The app sees ``prefix`` in ``SCRIPT_NAME`` and the rest of the path in
+    The app sees that whole path in ``SCRIPT_NAME`` and the rest of the path in
     ``PATH_INFO``. It must do its own authentication.
     """
 
@@ -46,10 +47,11 @@ class _Dispatcher:
     ) -> Iterable[bytes]:
         path = environ.get("PATH_INFO", "")
         for mount in self._mounts:
-            if path != mount.prefix and not path.startswith(mount.prefix + "/"):
+            root = PREFIX + mount.prefix
+            if path != root and not path.startswith(root + "/"):
                 continue
-            environ["SCRIPT_NAME"] = environ.get("SCRIPT_NAME", "") + mount.prefix
-            environ["PATH_INFO"] = path[len(mount.prefix) :]
+            environ["SCRIPT_NAME"] = environ.get("SCRIPT_NAME", "") + root
+            environ["PATH_INFO"] = path[len(root) :]
             try:
                 return mount.app(environ, start_response)
             except Exception as error:

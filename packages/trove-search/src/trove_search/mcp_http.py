@@ -1,6 +1,6 @@
 """A minimal Streamable HTTP MCP app, mounted on the ``trove-http`` server.
 
-One endpoint, ``POST /mcp``, JSON in and JSON out. No sessions and no streaming.
+One endpoint, ``POST /trove/mcp``, JSON in and JSON out. No sessions and no streaming.
 Every request needs the owner's bearer token. The app is built only when a
 token is configured.
 """

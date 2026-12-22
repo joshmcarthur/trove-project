@@ -121,7 +121,7 @@ def _mcp_token() -> str | None:
 
 
 def mounts(args: argparse.Namespace) -> Sequence[Mount]:
-    """The ``/mcp`` app. It is off unless search is on and the owner sets a token."""
+    """The ``/trove/mcp`` app. Off unless search is on and the owner sets a token."""
     if not _enabled(args):
         return ()
     try:

@@ -14,7 +14,7 @@ from importlib.metadata import entry_points
 from trove_perkeep import Plugin, Service
 
 from . import MOUNT_GROUP
-from .server import HttpServer, Mount, log
+from .server import PREFIX, HttpServer, Mount, log
 
 
 def configure(parser: argparse.ArgumentParser) -> None:
@@ -59,7 +59,7 @@ class _HttpService:
             self._server = None
             log(f"server is off ({type(error).__name__})")
             return
-        prefixes = ", ".join(mount.prefix for mount in self._mounts)
+        prefixes = ", ".join(PREFIX + mount.prefix for mount in self._mounts)
         log(f"listening on {self._bind} for {prefixes}")
 
     def stop(self) -> None:
