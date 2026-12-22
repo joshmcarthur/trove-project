@@ -2,8 +2,13 @@ name: trove-perkeep
 
 services:
   perkeep:
-    # Perkeep v0.12
-    image: ghcr.io/perkeep/perkeep@sha256:742fa93e8c1e30a6f44a4ac6e5c98770ca8e56ff3ce968e1091b86ba61f8ea2a
+    # Perkeep v0.12 with one fix, built here and tagged with its Perkeep commit.
+    # See perkeep.Dockerfile. Compose keeps an image it has, so use `up --build`
+    # after the build changes.
+    image: trove-perkeep:9112586dde
+    build:
+      context: .
+      dockerfile: perkeep.Dockerfile
     entrypoint: ["/bin/sh", "-eu", "/etc/perkeep/start.sh"]
     environment:
       HOME: /var/lib/perkeep

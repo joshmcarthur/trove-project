@@ -1,0 +1,16 @@
+serveClaims read-locks the index, then GetClaims read-locks it again. A write
+that arrives between the two deadlocks every later search. Fixed upstream in
+https://github.com/perkeep/perkeep/commit/a8af57df87 (not in any release).
+
+--- a/pkg/search/handler.go
++++ b/pkg/search/handler.go
+@@ -676,9 +676,6 @@
+ func (h *Handler) serveClaims(rw http.ResponseWriter, req *http.Request) {
+ 	defer httputil.RecoverJSON(rw, req)
+ 
+-	h.index.RLock()
+-	defer h.index.RUnlock()
+-
+ 	var cr ClaimsRequest
+ 	cr.fromHTTP(req)
+ 	res, err := h.GetClaims(&cr)

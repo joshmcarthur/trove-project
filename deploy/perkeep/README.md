@@ -3,7 +3,13 @@
 This Compose stack runs Perkeep behind Caddy on one origin. Perkeep owns `/`.
 Trove also runs in the stack, but Perkeep does not depend on it.
 
-`compose.yaml` pins Perkeep v0.12 and Caddy 2.10.2 by image digest.
+`compose.yaml` pins Caddy 2.10.2 by image digest. It builds Perkeep v0.12 with
+one fix from `perkeep.Dockerfile`: in v0.12 a claims request that meets a write
+can stop all searches until Perkeep restarts. The first start compiles Perkeep,
+which takes some minutes and needs network access to GitHub, the container
+registries and the Go module proxy. To move
+an existing stack to this image, back it up, then run
+`docker compose -f deploy/perkeep/compose.yaml up --detach --build --wait`.
 
 Caddy passes a request to Perkeep unchanged: Host, Authorization, redirects and
 WebSocket upgrades. Perkeep checks every request with its owner password.

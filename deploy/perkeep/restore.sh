@@ -88,7 +88,7 @@ if missing:
 PY
 
 compose() {
-  docker compose --project-directory "$ROOT" -f "$COMPOSE_FILE" -p "$PROJECT" "$@"
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT" "$@"
 }
 
 compose down --volumes --remove-orphans

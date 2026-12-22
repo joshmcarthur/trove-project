@@ -48,7 +48,7 @@ TEMP=$(mktemp "$(dirname "$OUTPUT")/.perkeep-backup.XXXXXX")
 trap 'rm -f "$TEMP"' EXIT HUP INT TERM
 
 compose() {
-  docker compose --project-directory "$ROOT" -f "$COMPOSE_FILE" -p "$PROJECT" "$@"
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT" "$@"
 }
 
 compose down --remove-orphans
