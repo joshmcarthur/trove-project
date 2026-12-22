@@ -449,6 +449,19 @@ def test_stopped_full_volume_restore_preserves_state(sidecar, tmp_path):
         check=True,
         timeout=600,
     )
+    # The restore creates the containers. Their files must not come from the root.
+    container = sidecar.compose("ps", "--all", "--quiet", "perkeep").strip()
+    mounts = subprocess.run(
+        ["docker", "inspect", "--format", "{{json .Mounts}}", container],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert {
+        Path(mount["Source"]).parent.parts[-2:]
+        for mount in json.loads(mounts.stdout)
+        if mount["Type"] == "bind"
+    } == {("deploy", "perkeep")}
     sidecar.up()
 
     assert sidecar.password == password

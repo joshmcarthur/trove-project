@@ -6,8 +6,7 @@ services:
     # tag when the build changes, or Compose keeps the old image.
     image: trove-perkeep:v0.12-claimsfix
     build:
-      # backup.sh and restore.sh run Compose from another directory.
-      context: ${TROVE_PERKEEP_BUILD_DIR:-.}
+      context: .
       dockerfile: perkeep.Dockerfile
     entrypoint: ["/bin/sh", "-eu", "/etc/perkeep/start.sh"]
     environment:

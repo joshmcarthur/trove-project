@@ -3,7 +3,6 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 COMPOSE_FILE="$ROOT/deploy/perkeep/compose.yaml"
-export TROVE_PERKEEP_BUILD_DIR="$ROOT/deploy/perkeep"
 PROJECT=${TROVE_PERKEEP_PROJECT:-trove-perkeep}
 ARCHIVE=
 CONFIRM_CLEAN_RESTORE=false
@@ -89,7 +88,7 @@ if missing:
 PY
 
 compose() {
-  docker compose --project-directory "$ROOT" -f "$COMPOSE_FILE" -p "$PROJECT" "$@"
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT" "$@"
 }
 
 compose down --volumes --remove-orphans
