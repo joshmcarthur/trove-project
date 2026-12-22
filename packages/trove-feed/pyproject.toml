@@ -1,0 +1,19 @@
+[project]
+name = "trove-feed"
+version = "0.1.0"
+description = "A feed-style web UI over Perkeep, served by trove-http"
+requires-python = ">=3.13"
+dependencies = ["trove-http"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.entry-points."trove.http.mounts"]
+feed = "trove_feed:mounts"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_feed"

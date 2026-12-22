@@ -30,6 +30,7 @@ dev = [
     "trove-perkeep",
     "trove-decision-openrouter",
     "trove-provider-openrouter",
+    "trove-feed",
     "trove-http",
     "trove-search",
     "trove-tool-ocr",
@@ -49,6 +50,7 @@ trove-decisions = { workspace = true }
 trove-perkeep = { workspace = true }
 trove-decision-openrouter = { workspace = true }
 trove-provider-openrouter = { workspace = true }
+trove-feed = { workspace = true }
 trove-http = { workspace = true }
 trove-search = { workspace = true }
 trove-tool-colours = { workspace = true }

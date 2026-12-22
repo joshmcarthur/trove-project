@@ -33,6 +33,15 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 
 CMD ["trove-perkeep-runtime"]
 
+# The feed app is plain files, so it builds once on the build machine.
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS feed
+
+WORKDIR /feed/web
+COPY packages/trove-feed/web/package.json packages/trove-feed/web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY packages/trove-feed/web/ ./
+RUN npm run build
+
 FROM core AS full
 
 USER root
@@ -50,6 +59,7 @@ RUN python /tmp/external_dependencies.py /app \
     fi
 
 WORKDIR /app
+COPY --from=feed /feed/src/trove_feed/static packages/trove-feed/src/trove_feed/static
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --all-packages
 

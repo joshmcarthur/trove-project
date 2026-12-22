@@ -1,0 +1,18 @@
+/* The --pk-* variables are the theme contract for handlers. */
+:root {
+  --pk-font: 'Open Sans', system-ui, sans-serif;
+  --pk-bg: #f0f0f0;
+  --pk-surface: #fff;
+  --pk-text: #222;
+  --pk-header-bg: #3a3a3a;
+  --pk-header-text: #e4e4e4;
+  --pk-accent: #e88b83;
+  --pk-select: #e5efff;
+}
+
+body {
+  margin: 0;
+  background: var(--pk-bg);
+  color: var(--pk-text);
+  font: 14px/1.5 var(--pk-font);
+}

@@ -5,9 +5,12 @@ Trove also runs in the stack, but Perkeep does not depend on it.
 
 `compose.yaml` pins Perkeep v0.12 and Caddy 2.10.2 by image digest.
 
-Caddy passes the request through unchanged: Host, Authorization, redirects and
+Caddy passes a request to Perkeep unchanged: Host, Authorization, redirects and
 WebSocket upgrades. Perkeep checks every request with its owner password.
 Caddy adds no credentials.
+
+Caddy sends `/trove/*` to the `trove` service instead. See "Feed" and "MCP
+server" below.
 
 Perkeep and Trove share an internal Compose network and a separate network for
 internet egress. Neither publishes a port or joins Caddy's public network.
@@ -23,9 +26,11 @@ Trove has no auth server.
 - The network boundary is the tailnet. Its ACL decides which devices reach the
   host. Node sharing to another tailnet, and ACL rules or tags that admit other
   users or devices, widen that boundary.
-- The Perkeep owner password is the only application credential. It gives full
-  read, write, search and signing access, so give it only to the owner's
-  devices and agents.
+- The Perkeep owner password gives full read, write, search and signing access,
+  so give it only to the owner's devices and agents.
+- The Trove server does no sign-in of its own. Each app under `/trove/` does its
+  own. Caddy removes every `Authorization` header except a bearer token before a
+  request reaches Trove, so a browser does not hand it the Perkeep password.
 
 ## Access over Tailscale
 
@@ -194,6 +199,16 @@ text of tool outputs such as OCR and descriptions) for keyword search, as well
 as the vectors. The file is mode `0600`, like the rest of the volume, and holds
 a copy of that text. Search and the MCP server are described below.
 
+## Feed
+
+The `full` image serves a feed-style web app at `/trove/feed/`, on the same
+origin as Perkeep. It is on by default. Its files hold no archive data and load
+without a password. The app calls Perkeep from your browser, and Perkeep asks
+for the owner password. The `core` image has no feed, so `/trove/` answers 502.
+
+The app is early work. See
+[its README](../../packages/trove-feed/web/README.md) to develop it.
+
 ## MCP server
 
 The `search` plugin can serve the index to MCP clients over HTTP, from inside
@@ -211,10 +226,9 @@ Perkeep whether the record is still finished, and whether the embed and output
 claims behind the hit still exist. A hidden or deleted record never appears, and
 a Perkeep failure is an error, not an answer from the index alone.
 
-**It is off by default.** The base `compose.yaml` publishes no port for it and
-Caddy has no route to it. The server starts only when `TROVE_EMBED_MODEL` is set
-and the owner supplies a token of at least 32 characters. Otherwise nothing
-listens. The repository creates no token. Make one yourself and keep it secret:
+**It is off by default.** It starts only when `TROVE_EMBED_MODEL` is set and the
+owner supplies a token of at least 32 characters. Otherwise `/trove/mcp` does
+not exist. The repository creates no token. Make one yourself and keep it secret:
 
 ```bash
 umask 077
@@ -222,8 +236,8 @@ openssl rand -hex 32 > trove-mcp-token
 sudo chown 1990:1990 trove-mcp-token
 ```
 
-The file must be readable by uid 1990, the `trove` user. Then publish the port
-on loopback with the override file, which mounts the token as a secret:
+The file must be readable by uid 1990, the `trove` user. Then add the override
+file. It mounts the token as a secret and publishes the port on loopback:
 
 ```bash
 export TROVE_MCP_TOKEN_PATH="$PWD/trove-mcp-token"
@@ -235,20 +249,16 @@ docker compose -f deploy/perkeep/compose.yaml -f deploy/perkeep/compose.mcp.yaml
 `/trove/feed`, sits beside it and not under it. `TROVE_HTTP_BIND` sets the server's
 address inside the container (`0.0.0.0:3180`).
 
-The server speaks plain HTTP on `127.0.0.1:3180` (`TROVE_MCP_PORT` changes the
-host port). Use Tailscale for TLS and for reach from your other devices, in the
-same way as for Perkeep. Use a different HTTPS port, because Perkeep may hold 443:
-
-```bash
-tailscale serve --bg --https=8443 3180
-```
+MCP is at `/trove/mcp` on the same address as Perkeep, so the `tailscale serve`
+route above already reaches it from your other devices. On the host it also
+answers on `127.0.0.1:3180` (`TROVE_MCP_PORT` changes that port).
 
 Never use `tailscale funnel`. Add the server to a client that accepts a static
 `Authorization` header. For Claude Code:
 
 ```bash
 claude mcp add --transport http trove \
-  https://<host>.<tailnet>.ts.net:8443/trove/mcp \
+  https://<host>.<tailnet>.ts.net/trove/mcp \
   --header "Authorization: Bearer $(cat trove-mcp-token)"
 ```
 

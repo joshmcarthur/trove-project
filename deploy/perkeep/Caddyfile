@@ -3,5 +3,15 @@
 }
 
 :8080 {
-	reverse_proxy perkeep:3179
+	# Every Trove app is under /trove/. Each app does its own sign-in.
+	handle /trove/* {
+		# A browser can send the Perkeep password to any path on this origin.
+		# Only a bearer token goes on to Trove.
+		@not_bearer not header_regexp Authorization "(?i)^bearer "
+		request_header @not_bearer -Authorization
+		reverse_proxy trove:3180
+	}
+	handle {
+		reverse_proxy perkeep:3179
+	}
 }

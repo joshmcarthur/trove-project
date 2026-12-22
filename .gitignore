@@ -21,3 +21,6 @@ blobs/
 media/
 staticfiles/
 site/
+
+node_modules/
+packages/trove-feed/src/trove_feed/static/
