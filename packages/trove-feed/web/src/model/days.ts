@@ -65,13 +65,19 @@ export function ago(value: string, now: Date): string {
 
 /**
  * Keeps the feed's order. Two or more photos of one day become one entry, at
- * the place of the first.
+ * the place of the first. `dateOf` gives the date that puts an item in its day.
  */
-export function groupDays(items: readonly Item[], isPhoto: (item: Item) => boolean, now: Date): Day[] {
+export function groupDays(
+  items: readonly Item[],
+  isPhoto: (item: Item) => boolean,
+  now: Date,
+  dateOf: (item: Item) => string | undefined,
+): Day[] {
   const days = new Map<string, Day>();
   const photos = new Map<string, Item[]>();
   for (const item of items) {
-    const date = item.date ? parse(item.date) : undefined;
+    const at = dateOf(item);
+    const date = at ? parse(at) : undefined;
     const key = date ? dayKey(date) : '';
     let day = days.get(key);
     if (!day) {

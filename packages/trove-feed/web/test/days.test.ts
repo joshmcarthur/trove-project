@@ -15,10 +15,15 @@ describe('days', () => {
       item('note', local(21, 12)),
       item('c', local(21, 0, 1)),
     ];
-    const days = groupDays(items, (found) => found.ref !== 'note', local(22, 9));
+    const days = groupDays(items, (found) => found.ref !== 'note', local(22, 9), ({ date }) => date);
     expect(
       days.map((day) => day.entries.map((entry) => (entry.photos ? entry.items.map((i) => i.ref) : entry.item.ref))),
     ).toEqual([['a'], [['b', 'c'], 'note']]);
+  });
+
+  it('puts an item in the day the feed gives, not the day of its own date', () => {
+    const days = groupDays([item('a', local(22, 8))], () => false, local(22, 9), () => local(20, 8).toISOString());
+    expect(days.map((day) => day.key)).toEqual(['2026-12-20']);
   });
 
   it('names today and yesterday by the local calendar', () => {

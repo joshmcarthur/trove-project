@@ -2,44 +2,48 @@ import '../handlers/host';
 
 import { LitElement, css, html, nothing } from 'lit';
 
-import { createApi } from '../handlers/api';
 import type { HandlerApi, Item } from '../handlers/contract';
 import { card, cardStyles, opens, tile, titleOf } from '../handlers/parts';
 import type { Registry } from '../handlers/registry';
 import { type Entry, groupDays } from '../model/days';
-import { toItem } from '../model/item';
 import { printRoute, type Search } from '../model/route';
 import { constraintFor } from '../model/search';
-import type { PerkeepClient } from '../perkeep/client';
-import type { Meta, SearchQuery } from '../perkeep/types';
+import type { RecordStore, Records } from '../model/store';
+import type { SearchQuery } from '../perkeep/types';
 
 const QUERY: SearchQuery = {
   sort: '-created',
   limit: 50,
-  describe: { rules: [{ attrs: ['camliContent', 'camliMember'] }] },
 };
 
 class Feed extends LitElement {
   static properties = {
-    client: { attribute: false },
+    store: { attribute: false },
+    api: { attribute: false },
+    records: { attribute: false },
     registry: { attribute: false },
     search: { attribute: false },
-    items: { state: true },
+    dates: { state: true },
     next: { state: true },
     loading: { state: true },
     error: { state: true },
   };
 
-  declare client: PerkeepClient;
+  declare store: RecordStore;
+  declare api: HandlerApi;
+  declare records: Records;
   declare registry: Registry;
   declare search: Search;
-  declare private items: Item[];
+  /**
+   * The records shown, in order, each with the date it was loaded with. A write
+   * can change the date Perkeep sorts by, but a card keeps its place and its day
+   * until the feed is loaded again.
+   */
+  declare private dates: ReadonlyMap<string, string | undefined>;
   declare private next?: string;
   declare private loading: boolean;
   declare private error: string;
 
-  private readonly meta: Meta = {};
-  private api?: HandlerApi;
   private observer?: IntersectionObserver;
   /** The address of the search shown, and a count that outdates its requests. */
   private shown?: string;
@@ -48,7 +52,7 @@ class Feed extends LitElement {
 
   constructor() {
     super();
-    this.items = [];
+    this.dates = new Map();
     this.loading = false;
     this.error = '';
   }
@@ -73,28 +77,18 @@ class Feed extends LitElement {
     return !!handler?.builtin && handler.manifest.id === 'photo';
   };
 
-  /**
-   * Shows a record again after a write. It keeps its place and its day until
-   * the feed is loaded again, though a write can change the date Perkeep sorts by.
-   */
-  async refresh(ref: string): Promise<void> {
-    const meta = await this.client.describe(ref, { rules: QUERY.describe!.rules });
-    Object.assign(this.meta, meta);
-    this.items = this.items.map((item) => {
-      const fresh = item.ref === ref ? toItem(ref, meta) : undefined;
-      return fresh ? Object.freeze({ ...fresh, date: item.date }) : item;
-    });
+  private get items(): Item[] {
+    return [...this.dates.keys()].map((ref) => this.records.get(ref)).filter((item) => item !== undefined);
   }
 
   protected willUpdate(changed: Map<string, unknown>) {
-    if (changed.has('client')) this.api = createApi(this.client, (ref) => toItem(ref, this.meta));
     if (!changed.has('search')) return;
     const address = printRoute({ view: 'feed', ...this.search });
     if (address === this.shown) return;
     this.shown = address;
     this.query = { ...QUERY, constraint: constraintFor(this.search) };
     this.searches++;
-    this.items = [];
+    this.dates = new Map();
     this.next = undefined;
     this.loading = false;
     void this.load();
@@ -102,7 +96,7 @@ class Feed extends LitElement {
 
   protected updated(changed: Map<string, unknown>) {
     // The photo viewer moves through these.
-    if (changed.has('items')) {
+    if (changed.has('dates') || changed.has('records')) {
       this.dispatchEvent(new CustomEvent('pk-photos', { detail: this.items.filter(this.isPhoto) }));
     }
     // Observing again reports a button that is still in view after a page.
@@ -117,16 +111,15 @@ class Feed extends LitElement {
     this.error = '';
     const search = this.searches;
     try {
-      const page = await this.client.query({ ...this.query, continue: this.next });
+      const page = await this.store.page({ ...this.query, continue: this.next });
       // A slow answer to an older search must not replace a newer one.
       if (search !== this.searches) return;
-      Object.assign(this.meta, page.meta);
-      const shown = new Set(this.items.map((item) => item.ref));
-      const added = page.refs
-        .filter((ref) => !shown.has(ref))
-        .map((ref) => toItem(ref, this.meta))
-        .filter((item) => item !== undefined);
-      this.items = [...this.items, ...added];
+      const dates = new Map(this.dates);
+      for (const ref of page.refs) {
+        const item = this.store.records.get(ref);
+        if (item && !dates.has(ref)) dates.set(ref, item.date);
+      }
+      this.dates = dates;
       this.next = page.next;
     } catch (error) {
       if (search !== this.searches) return;
@@ -144,7 +137,7 @@ class Feed extends LitElement {
       'Photos',
       `${items.length}`,
       html`<div class="group n${shown.length + (rest ? 1 : 0)}">
-        ${shown.map((item, index) => tile(this.api!, item, index ? 300 : 1200))}
+        ${shown.map((item, index) => tile(this.api, item, index ? 300 : 1200))}
         ${rest
           ? html`<button
               class="tile more-photos"
@@ -183,7 +176,7 @@ class Feed extends LitElement {
   }
 
   render() {
-    const days = groupDays(this.items, this.isPhoto, new Date());
+    const days = groupDays(this.items, this.isPhoto, new Date(), ({ ref }) => this.dates.get(ref));
     return html`${days.map(
       (day) => html`<section>
         <h2>${day.label}</h2>
@@ -250,5 +243,3 @@ class Feed extends LitElement {
 }
 
 customElements.define('pk-feed', Feed);
-
-export type { Feed };

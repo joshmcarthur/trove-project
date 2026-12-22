@@ -5,16 +5,16 @@ import './views/toast';
 
 import { LitElement, css, html, nothing } from 'lit';
 
-import type { Item, PkOpenDetail } from './handlers/contract';
+import { createApi } from './handlers/api';
+import type { HandlerApi, Item, PkOpenDetail } from './handlers/contract';
 import { loadRegistry } from './handlers/load';
 import type { Registry } from './handlers/registry';
 import type { Change } from './model/changes';
 import { isBlobRef, parseRoute, printRoute, type FeedRoute, type Route } from './model/route';
+import { type Records, RecordStore, type Saved } from './model/store';
 import { PerkeepClient, PerkeepError } from './perkeep/client';
-import { WriteError, applySet, undoSet } from './perkeep/write';
+import { WriteError } from './perkeep/write';
 import type { PkWriteDetail } from './views/actions';
-import type { Detail } from './views/detail';
-import type { Feed } from './views/feed';
 import type { Notice } from './views/toast';
 
 /** The focused element, through shadow roots. */
@@ -30,9 +30,13 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const said = (changes: readonly { attr: string; after?: string }[]) =>
   changes.map(({ attr, after }) => (after === undefined ? `${attr} removed` : `${attr} = ${after}`)).join(', ');
 
+/** What to add when a write was saved, but the page may not show it. */
+const late = ({ current }: Saved) => (current ? '' : '. Reload the page to see it.');
+
 class App extends LitElement {
   static properties = {
     client: { state: true },
+    records: { state: true },
     error: { state: true },
     route: { state: true },
     photos: { state: true },
@@ -41,6 +45,8 @@ class App extends LitElement {
   };
 
   declare private client?: PerkeepClient;
+  /** Every loaded record. The store replaces it, and the views draw from it. */
+  declare private records: Records;
   declare private notice?: Notice;
   declare private error?: unknown;
   declare private route: Route;
@@ -52,14 +58,14 @@ class App extends LitElement {
   private feedScroll = 0;
   private opener?: HTMLElement;
   private registry?: Registry;
-  /** Writes run one at a time, so each reads what the one before it wrote. */
-  private writes: Promise<unknown> = Promise.resolve();
-  private readonly pending = new Set<string>();
+  private store?: RecordStore;
+  private api?: HandlerApi;
 
   constructor() {
     super();
     this.route = parseRoute(location.hash);
     this.photos = [];
+    this.records = new Map();
     this.feed = this.route.view === 'feed' ? this.route : { view: 'feed', q: '', chip: 'all' };
   }
 
@@ -110,66 +116,50 @@ class App extends LitElement {
     try {
       // The feed is drawn once, with every handler, so nothing is swapped later.
       const [client, registry] = await Promise.all([PerkeepClient.discover(), loadRegistry(location.href)]);
+      const store = new RecordStore(client, (records) => (this.records = records));
       this.registry = registry;
+      this.store = store;
+      this.api = createApi(client, (ref) => store.records.get(ref));
       this.client = client;
     } catch (error) {
       this.error = error;
     }
   }
 
-  /** Runs a write after the others. A second press while it waits does nothing. */
-  private queue(key: string, write: () => Promise<void>) {
-    if (this.pending.has(key)) return;
-    this.pending.add(key);
-    this.writes = this.writes.then(write).finally(() => this.pending.delete(key));
-  }
-
-  private write({ detail: { ref, set } }: CustomEvent<PkWriteDetail>) {
-    this.queue(`${ref} ${JSON.stringify(set)}`, async () => {
-      this.notice = { text: 'Saving…' };
-      try {
-        const changes = await applySet(this.client!, ref, set);
-        this.notice = { text: `Saved: ${said(changes)}`, undo: () => this.undo(ref, changes) };
-      } catch (error) {
-        const written = error instanceof WriteError ? error.written : [];
-        this.notice = written.length
-          ? {
-              text: `Only part was saved: ${said(written)}. ${message(error)}`,
-              error: true,
-              undo: () => this.undo(ref, written),
-            }
-          : { text: `Not saved. ${message(error)}`, error: true };
-      }
-      await this.reload(ref);
-    });
-  }
-
-  private undo(ref: string, changes: readonly Change[]) {
-    this.queue(`undo ${ref} ${JSON.stringify(changes)}`, async () => {
-      this.notice = { text: 'Undoing…' };
-      try {
-        await undoSet(this.client!, ref, changes);
-        this.notice = { text: `Undone: ${said(changes.map(({ attr, before }) => ({ attr, after: before })))}` };
-      } catch (error) {
-        // After a part is restored, or a later change, Undo cannot run again.
-        const again = error instanceof WriteError && !error.written.length;
-        this.notice = {
-          text: `Not undone. ${message(error)}`,
-          error: true,
-          undo: again ? () => this.undo(ref, changes) : undefined,
-        };
-      }
-      await this.reload(ref);
-    });
-  }
-
-  /** Shows the record as it now is, in the feed and in an open detail view. */
-  private async reload(ref: string) {
-    this.renderRoot.querySelector<Detail>('pk-detail')?.refresh(ref);
+  private async write({ detail: { ref, set } }: CustomEvent<PkWriteDetail>) {
+    this.notice = { text: 'Saving…' };
     try {
-      await this.renderRoot.querySelector<Feed>('pk-feed')?.refresh(ref);
+      const saved = await this.store!.write(ref, set);
+      this.notice = {
+        text: `Saved: ${said(saved.changes)}${late(saved)}`,
+        undo: () => this.undo(ref, saved.changes),
+      };
     } catch (error) {
-      console.warn('could not reload a record', error);
+      const written = error instanceof WriteError ? error.written : [];
+      this.notice = written.length
+        ? {
+            text: `Only part was saved: ${said(written)}. ${message(error)}`,
+            error: true,
+            undo: () => this.undo(ref, written),
+          }
+        : { text: `Not saved. ${message(error)}`, error: true };
+    }
+  }
+
+  private async undo(ref: string, changes: readonly Change[]) {
+    this.notice = { text: 'Undoing…' };
+    try {
+      const saved = await this.store!.undo(ref, changes);
+      const restored = changes.map(({ attr, before }) => ({ attr, after: before }));
+      this.notice = { text: `Undone: ${said(restored)}${late(saved)}` };
+    } catch (error) {
+      // After a part is restored, or a later change, Undo cannot run again.
+      const again = error instanceof WriteError && !error.written.length;
+      this.notice = {
+        text: `Not undone. ${message(error)}`,
+        error: true,
+        undo: again ? () => this.undo(ref, changes) : undefined,
+      };
     }
   }
 
@@ -233,7 +223,9 @@ class App extends LitElement {
       return html`<div ?hidden=${route.view !== 'feed'}>
           <pk-chips .search=${this.feed}></pk-chips>
           <pk-feed
-            .client=${client}
+            .store=${this.store}
+            .api=${this.api}
+            .records=${this.records}
             .registry=${this.registry}
             .search=${this.feed}
             @pk-photos=${(event: CustomEvent<Item[]>) => (this.photos = event.detail)}
@@ -242,6 +234,9 @@ class App extends LitElement {
         ${route.view === 'item'
           ? html`<pk-detail
               .client=${client}
+              .store=${this.store}
+              .api=${this.api}
+              .records=${this.records}
               .registry=${this.registry}
               .record=${route.ref}
               .photos=${this.photos}
