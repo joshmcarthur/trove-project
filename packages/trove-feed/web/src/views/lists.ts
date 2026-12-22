@@ -304,6 +304,7 @@ class SetView extends List {
     const record = printRoute({ view: 'item', ref: this.record });
     if (set && isHidden(set)) return html`<p role="status">This set is hidden. <a href=${record}>Open it</a></p>`;
     return html`<h1>${set ? titleOf(set) : 'Set'}</h1>
+      ${set?.attrs.description ? html`<p class="caption">${set.attrs.description[0]}</p>` : nothing}
       <p>
         ${this.count === undefined ? nothing : `${this.count} in this set. `}
         <a href=${record}>Title, tags and history</a>
@@ -321,6 +322,10 @@ class SetView extends List {
     css`
       .action {
         margin-top: 4px;
+      }
+      .caption {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
       }
     `,
   ];
