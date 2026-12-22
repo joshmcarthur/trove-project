@@ -1,6 +1,7 @@
 import { sha224 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
+import { isBlobRef } from '../model/route';
 import type {
   Claim,
   ClaimType,
@@ -130,6 +131,23 @@ export class PerkeepClient {
     const init = length ? { headers: { Range: `bytes=0-${length - 1}` } } : undefined;
     const response = await this.request('download', url, init);
     return new Uint8Array(await response.arrayBuffer()).subarray(0, length);
+  }
+
+  /**
+   * Stores a file through the upload helper, which splits it and writes its
+   * file schema. Gives the schema's ref. The modtime part must precede the file.
+   */
+  async uploadFile(file: Blob, name: string, modtime: string): Promise<string> {
+    const form = new FormData();
+    form.append('modtime', modtime);
+    form.append('ui-upload-file-helper-form', file, name);
+    const response = await this.request('upload', this.config.uploadHelper, { method: 'POST', body: form });
+    const body = (await response.json()) as { got?: { fileref?: unknown }[] | null };
+    const ref = body.got?.[0]?.fileref;
+    if (typeof ref !== 'string' || !isBlobRef(ref)) {
+      throw new PerkeepError('upload', `${name} was not confirmed`);
+    }
+    return ref;
   }
 
   async uploadBlob(text: string): Promise<string> {

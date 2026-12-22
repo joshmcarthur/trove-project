@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { photoCapture, textCapture } from '../src/model/capture';
 import { toItem } from '../src/model/item';
+import { constraintFor } from '../src/model/search';
 import { PerkeepClient, blobRef } from '../src/perkeep/client';
-import { applySet, undoSet } from '../src/perkeep/write';
+import { type Progress, applySet, saveCapture, undoSet } from '../src/perkeep/write';
 
 const CONFIG = {
   blobRoot: '/bs/',
@@ -121,19 +123,57 @@ describe.skipIf(!origin || !password)('PerkeepClient with a real Perkeep', () =>
     expect((await client.claims(permanode)).map((claim) => claim.type)).toHaveLength(5);
   }, 30_000);
 
+  it('captures a note and a photo that the feed finds under their dates', async () => {
+    const client = await PerkeepClient.discover(authorized);
+    const word = `capture-${crypto.randomUUID()}`;
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DA8B+MgBgAHfAD/dPQfSYAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const written = new Date();
+    const note = textCapture(`a note ${word}`, word, written)!;
+    const taken = Date.UTC(2019, 4, 4, 12);
+    const photo = photoCapture(new File([png], 'dot.png', { lastModified: taken }), word);
+    const noteRef = await saveCapture(client, note, { attrs: new Set() });
+
+    // The write stops after camliContent, and the draft gets a new title.
+    const progress: Progress = { attrs: new Set() };
+    const claim = client.claim.bind(client);
+    let calls = 0;
+    client.claim = (...args) => (++calls === 2 ? Promise.reject(new Error('offline')) : claim(...args));
+    await expect(saveCapture(client, { ...photo, url: 'https://example.com/' }, progress)).rejects.toThrow('offline');
+    const half = progress.permanode!;
+    client.claim = claim;
+    const photoRef = await saveCapture(client, photo, progress);
+    expect(photoRef).toBe(half);
+
+    const found = async (q: string, chip: 'notes' | 'photos') => {
+      const page = await client.query({
+        constraint: constraintFor({ q, chip }),
+        sort: '-created',
+        describe: { rules: [{ attrs: ['camliContent'] }] },
+      });
+      return page.refs.map((ref) => toItem(ref, page.meta)!);
+    };
+    const [foundNote, ...otherNotes] = await found(word, 'notes');
+    expect(otherNotes).toEqual([]);
+    expect(foundNote?.ref).toBe(noteRef);
+    expect(Date.parse(foundNote!.date!)).toBe(written.getTime());
+    const photos = await found(word, 'photos');
+    expect(photos.map((item) => item.ref)).toEqual([photoRef]);
+    expect(Date.parse(photos[0]!.date!)).toBe(taken);
+    expect(photos[0]!.attrs.url).toBeUndefined();
+    expect(photos[0]!.attrs['trove-consider']).toEqual(['true']);
+  }, 30_000);
+
   it('dates items the way Perkeep orders them', async () => {
     const client = await PerkeepClient.discover(authorized);
     const type = `test:${crypto.randomUUID()}`;
     const names = new Map<string, string>();
     const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-    const upload = async (modtime?: string) => {
-      const form = new FormData();
-      if (modtime) form.append('modtime', modtime);
-      form.append('ui-upload-file-helper-form', new Blob([crypto.randomUUID()]), 'note.txt');
-      const response = await authorized(client.config.uploadHelper, { method: 'POST', body: form });
-      return ((await response.json()) as { got: { fileref: string }[] }).got[0]!.fileref;
-    };
+    // An empty modtime is one with no date, which the app never sends.
+    const upload = (modtime = '') => client.uploadFile(new Blob([crypto.randomUUID()]), 'note.txt', modtime);
     const record = async (name: string, attrs: Record<string, string>) => {
       const permanode = await client.createPermanode();
       names.set(permanode, name);

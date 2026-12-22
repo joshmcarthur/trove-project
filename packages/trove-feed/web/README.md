@@ -33,6 +33,13 @@ Seed it with fake records:
 PERKEEP_PASSWORD=$(docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec -T perkeep cat /var/lib/perkeep/.config/perkeep/owner-password) uv run --all-extras python deploy/perkeep/seed.py
 ```
 
+## New records
+
+"New", or the bar on a phone, writes the same record shape as `capture` in
+trove-perkeep. No record gets a `dateCreated`, so a photo keeps the date inside
+it. A draft that fails stays on the page, and Save finishes the same record. If
+the page is closed first, a record that has its content stays in the feed.
+
 ## Develop handlers
 
 Name a folder of [handlers](../HANDLERS.md) when you start the dev server:

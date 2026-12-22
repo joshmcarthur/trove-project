@@ -1,4 +1,5 @@
-/** Writes an action, or its Undo, as claims. The record is read again first. */
+/** Writes: an action or its Undo, after reading the record again, and new records. */
+import { type Capture, captureAttrs } from '../model/capture';
 import { type Change, type Write, claimDates, planSet, planUndo, resolveSet } from '../model/changes';
 import type { PerkeepClient } from './client';
 
@@ -55,4 +56,32 @@ export async function undoSet(
 ): Promise<void> {
   const { attrs, claims } = await read(client, ref);
   await send(client, ref, changes, planUndo(attrs, changes), claims, now);
+}
+
+/** How far one capture got. Give it again to finish it, not to start another. */
+export interface Progress {
+  permanode?: string;
+  /** Attributes that may have been written. */
+  attrs: Set<string>;
+}
+
+/**
+ * Writes one new record. A second try with the same `progress` finishes the
+ * same permanode, also when the draft was changed in between.
+ */
+export async function saveCapture(client: PerkeepClient, capture: Capture, progress: Progress): Promise<string> {
+  const fileRef = await client.uploadFile(capture.file, capture.fileName, capture.modtime);
+  const permanode = (progress.permanode ??= await client.createPermanode());
+  const attrs = captureAttrs(fileRef, capture);
+  for (const attr of progress.attrs) {
+    if (attrs.some(([name]) => name === attr)) continue;
+    await client.claim(permanode, 'del-attribute', attr);
+    progress.attrs.delete(attr);
+  }
+  for (const [attr, value] of attrs) {
+    // Noted before the write: a lost answer does not say the claim was not saved.
+    progress.attrs.add(attr);
+    await client.claim(permanode, 'set-attribute', attr, value);
+  }
+  return permanode;
 }

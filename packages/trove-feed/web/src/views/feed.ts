@@ -81,6 +81,32 @@ class Feed extends LitElement {
     return [...this.dates.keys()].map((ref) => this.records.get(ref)).filter((item) => item !== undefined);
   }
 
+  /**
+   * Puts a new record in its place, when the search shown matches it. Perkeep
+   * does the matching. One older than every loaded record comes with its page.
+   */
+  async add(ref: string): Promise<'shown' | 'no-match'> {
+    const search = this.searches;
+    const page = await this.client.query({
+      constraint: { logical: { op: 'and', a: this.query.constraint, b: { blobRefPrefix: ref } } },
+      describe: { rules: QUERY.describe!.rules },
+    });
+    if (!page.refs.includes(ref)) return 'no-match';
+    // A newer search asks again, and finds it.
+    if (search !== this.searches) return 'shown';
+    Object.assign(this.meta, page.meta);
+    const item = toItem(ref, this.meta);
+    if (!item || this.items.some((other) => other.ref === ref)) return 'shown';
+    const time = (of: Item) => (of.date ? Date.parse(of.date) : -Infinity);
+    let at = this.items.findIndex((other) => time(other) <= time(item));
+    if (at < 0) {
+      if (this.next || this.loading) return 'shown';
+      at = this.items.length;
+    }
+    this.items = this.items.toSpliced(at, 0, item);
+    return 'shown';
+  }
+
   protected willUpdate(changed: Map<string, unknown>) {
     if (!changed.has('search')) return;
     const address = printRoute({ view: 'feed', ...this.search });
