@@ -1,9 +1,8 @@
 # Perkeep feed UI
 
-A web app over the Perkeep HTTP API. Caddy serves it at `/feed/` on the same
-origin as Perkeep. Perkeep keeps `/`. The app does not need Trove.
-
-It targets the pinned Perkeep v0.12.
+A web app over the Perkeep HTTP API, for the pinned Perkeep v0.12. The
+`trove-feed` package serves its build at `/trove/feed/`, on the same origin as
+Perkeep. The browser calls Perkeep itself, so the app reads no data from Trove.
 
 ## Develop against a throwaway Perkeep
 
@@ -11,15 +10,18 @@ Run from the repository root. The project name `trove-dev` and port 3199 keep
 this stack apart from your real archive.
 
 ```bash
-npm --prefix web ci && npm --prefix web run build
+TROVE_PERKEEP_PORT=3199 docker compose -p trove-dev -f deploy/perkeep/compose.yaml up -d --wait perkeep proxy
 ```
 
 ```bash
-TROVE_PERKEEP_PORT=3199 docker compose -p trove-dev -f deploy/perkeep/compose.yaml -f deploy/perkeep/compose.web.yaml up -d --wait perkeep proxy
+npm --prefix packages/trove-feed/web ci && npm --prefix packages/trove-feed/web run dev
 ```
 
-Open `http://127.0.0.1:3199/feed/`. The user name is `owner`. Show the
-password with:
+Open `http://localhost:5173/trove/feed/`. The dev server passes every other path
+to the throwaway Perkeep (`PERKEEP_ORIGIN` changes it). It does not send the
+security headers that `trove-feed` sends.
+
+The user name is `owner`. Show the password with:
 
 ```bash
 docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec perkeep cat /var/lib/perkeep/.config/perkeep/owner-password
@@ -28,15 +30,13 @@ docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec perkeep cat /var
 Seed it with fake records:
 
 ```bash
-PERKEEP_PASSWORD=$(docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec -T perkeep cat /var/lib/perkeep/.config/perkeep/owner-password) uv run --all-extras python web/dev/seed.py
+PERKEEP_PASSWORD=$(docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec -T perkeep cat /var/lib/perkeep/.config/perkeep/owner-password) uv run --all-extras python packages/trove-feed/web/dev/seed.py
 ```
-
-`npm --prefix web run watch` rebuilds on each change. Reload the page.
 
 ## Test
 
 ```bash
-npm --prefix web test
+npm --prefix packages/trove-feed/web test
 ```
 
 The test that needs a real Perkeep runs only with `PERKEEP_ORIGIN` and
@@ -44,8 +44,9 @@ The test that needs a real Perkeep runs only with `PERKEEP_ORIGIN` and
 
 ## Deploy
 
-Add `-f compose.web.yaml` to the sidecar's Compose command after a build. See
-[the sidecar README](../deploy/perkeep/README.md) for the trust model.
+The `full` Trove image builds the app. To try your checkout in the whole stack,
+build the image and name it with `TROVE_IMAGE`:
 
-The files at `/feed/` load without a password. They hold no archive data:
-every API call still needs the Perkeep password.
+```bash
+docker build --target full -t trove:dev .
+```

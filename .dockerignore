@@ -24,3 +24,5 @@ docs/
 ios/
 tests/
 **/tests/
+**/node_modules/
+packages/trove-feed/src/trove_feed/static/

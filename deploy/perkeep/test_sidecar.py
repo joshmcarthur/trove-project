@@ -196,9 +196,58 @@ def test_default_config_publishes_loopback_only():
     assert services["trove"]["volumes"][0]["read_only"] is True
     assert config["networks"]["private"]["internal"] is True
     assert config["networks"]["egress"].get("internal", False) is False
-    # The MCP endpoint is off and unrouted unless the override file is used.
+    # MCP is off unless the override file gives it a token.
     assert not [name for name in services["trove"]["environment"] if "MCP" in name]
-    assert "mcp" not in COMPOSE_FILE.with_name("Caddyfile").read_text().lower()
+
+
+def _docker(*args):
+    result = subprocess.run(
+        ["docker", *args], text=True, capture_output=True, check=True, timeout=300
+    )
+    return result.stdout.strip()
+
+
+def test_proxy_keeps_the_perkeep_password_from_trove_apps():
+    """Run the real Caddyfile in front of an upstream that echoes what it gets."""
+    image = _compose_config(COMPOSE_FILE)["services"]["proxy"]["image"]
+    proxy = f"trove-proxy-test-{uuid4().hex[:12]}"
+    upstream = f"{proxy}-trove"
+    caddyfile = COMPOSE_FILE.with_name("Caddyfile")
+    echo = "{http.request.header.Authorization}|{http.request.uri}"
+    try:
+        _docker("network", "create", proxy)
+        _docker(
+            "run", "-d", "--name", upstream, "--network", proxy,
+            "--network-alias", "trove", image,
+            "caddy", "respond", "--listen", ":3180", echo,
+        )  # fmt: skip
+        _docker(
+            "run", "-d", "--name", proxy, "--network", proxy,
+            "-p", "127.0.0.1::8080",
+            "-v", f"{caddyfile}:/etc/caddy/Caddyfile:ro", image,
+        )  # fmt: skip
+        origin = "http://" + _docker("port", proxy, "8080/tcp")
+
+        def seen(path, authorization):
+            request = urllib.request.Request(
+                origin + path, headers={"Authorization": authorization}
+            )
+            deadline = time.monotonic() + 30
+            while True:
+                try:
+                    with OPENER.open(request, timeout=5) as response:
+                        return response.read().decode()
+                except (OSError, urllib.error.HTTPError):
+                    if time.monotonic() > deadline:
+                        raise
+                    time.sleep(0.2)
+
+        assert seen("/trove/feed/", "Basic b3duZXI6c2VjcmV0") == "|/trove/feed/"
+        assert seen("/trove/feed/", "basic b3duZXI6c2VjcmV0") == "|/trove/feed/"
+        assert seen("/trove/mcp", "Bearer token") == "Bearer token|/trove/mcp"
+    finally:
+        subprocess.run(["docker", "rm", "-f", proxy, upstream], capture_output=True)
+        subprocess.run(["docker", "network", "rm", proxy], capture_output=True)
 
 
 def _sign(sidecar, discovery, claim):

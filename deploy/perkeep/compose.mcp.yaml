@@ -1,4 +1,5 @@
-# Optional override that publishes the Trove MCP endpoint on loopback.
+# Optional override that turns on the Trove MCP endpoint and also publishes it
+# on loopback.
 #
 #   export TROVE_MCP_TOKEN_PATH=/path/to/token-file
 #   docker compose -f compose.yaml -f compose.mcp.yaml up -d

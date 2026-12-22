@@ -100,19 +100,19 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: packages/trove-feed/web/package-lock.json
 
       - name: Build and test the web app against Perkeep
         env:
-          COMPOSE_FILE: deploy/perkeep/compose.yaml:deploy/perkeep/compose.web.yaml
+          COMPOSE_FILE: deploy/perkeep/compose.yaml
           TROVE_PERKEEP_PORT: "3197"
         run: |
-          npm --prefix web ci
-          npm --prefix web run build
+          npm --prefix packages/trove-feed/web ci
+          npm --prefix packages/trove-feed/web run build
           docker compose up --detach --wait perkeep proxy
           PERKEEP_PASSWORD=$(docker compose exec -T perkeep cat /var/lib/perkeep/.config/perkeep/owner-password)
           echo "::add-mask::$PERKEEP_PASSWORD"
-          PERKEEP_PASSWORD="$PERKEEP_PASSWORD" PERKEEP_ORIGIN=http://127.0.0.1:3197 npm --prefix web test
+          PERKEEP_PASSWORD="$PERKEEP_PASSWORD" PERKEEP_ORIGIN=http://127.0.0.1:3197 npm --prefix packages/trove-feed/web test
 
   ci-status:
     name: CI status
