@@ -13,7 +13,7 @@
 body {
   margin: 0;
   /* The phone's note bar, which compose.ts measures. */
-  padding-bottom: var(--pk-bar, 0px);
+  padding-bottom: var(--compose-bar-height, 0px);
   background: var(--pk-bg);
   color: var(--pk-text);
   font: 14px/1.5 var(--pk-font);

@@ -32,7 +32,7 @@ class Toast extends LitElement {
       position: fixed;
       right: 16px;
       /* Above the phone's note bar, when there is one. */
-      bottom: calc(16px + var(--pk-bar, 0px));
+      bottom: calc(16px + var(--compose-bar-height, 0px));
       left: 16px;
       display: flex;
       justify-content: center;

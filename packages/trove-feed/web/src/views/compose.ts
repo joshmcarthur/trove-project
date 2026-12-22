@@ -56,7 +56,7 @@ class Compose extends LitElement {
 
   disconnectedCallback() {
     this.resize?.disconnect();
-    document.documentElement.style.removeProperty('--pk-bar');
+    document.documentElement.style.removeProperty('--compose-bar-height');
     this.photos.forEach(({ preview }) => URL.revokeObjectURL(preview));
     super.disconnectedCallback();
   }
@@ -65,7 +65,7 @@ class Compose extends LitElement {
   protected firstUpdated() {
     const bar = this.renderRoot.querySelector<HTMLElement>('.bar')!;
     this.resize = new ResizeObserver(() =>
-      document.documentElement.style.setProperty('--pk-bar', `${bar.offsetHeight}px`),
+      document.documentElement.style.setProperty('--compose-bar-height', `${bar.offsetHeight}px`),
     );
     this.resize.observe(bar);
   }
