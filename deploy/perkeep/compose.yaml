@@ -2,9 +2,9 @@ name: trove-perkeep
 
 services:
   perkeep:
-    # Perkeep v0.12 with one fix, built here. See perkeep.Dockerfile. Change the
-    # tag when the build changes, or Compose keeps the old image.
-    image: trove-perkeep:v0.12-claimsfix
+    # Perkeep v0.12 with one fix, built here. See perkeep.Dockerfile. Compose
+    # keeps an image it has, so use `up --build` after the build changes.
+    image: trove-perkeep:v0.12
     build:
       context: .
       dockerfile: perkeep.Dockerfile

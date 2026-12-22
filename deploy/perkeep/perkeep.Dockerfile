@@ -2,7 +2,7 @@
 # Perkeep v0.12 with one fix: claims-deadlock.patch. Delete both files and pin
 # the upstream image again when a release has the fix.
 #
-#   docker build -f deploy/perkeep/perkeep.Dockerfile -t trove-perkeep:v0.12-claimsfix deploy/perkeep
+#   docker build -f deploy/perkeep/perkeep.Dockerfile -t trove-perkeep:v0.12 deploy/perkeep
 
 # The Go of Perkeep's own Dockerfile, on the Debian that the image below uses.
 FROM golang:1.25.4-trixie@sha256:a02d35efc036053fdf0da8c15919276bf777a80cbfda6a35c5e9f087e652adfc AS build
