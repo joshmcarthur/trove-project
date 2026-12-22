@@ -7,9 +7,12 @@ const ref = `sha224-${'a1'.repeat(28)}`;
 describe('routes', () => {
   it('reads back what it prints, and reads an empty hash as the feed', () => {
     expect(parseRoute(printRoute({ view: 'item', ref }))).toEqual({ view: 'item', ref });
-    for (const hash of ['', '#', '#/', printRoute({ view: 'feed' })]) {
-      expect(parseRoute(hash)).toEqual({ view: 'feed' });
+    const feed = { view: 'feed', q: '', chip: 'all' } as const;
+    for (const hash of ['', '#', '#/', '#/?type=toString', printRoute(feed)]) {
+      expect(parseRoute(hash)).toEqual(feed);
     }
+    const search = { view: 'feed', q: ' a&b=#"% é ', chip: 'media' } as const;
+    expect(parseRoute(printRoute(search))).toEqual(search);
   });
 
   it('refuses a ref that is not a blob ref', () => {

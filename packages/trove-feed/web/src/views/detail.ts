@@ -22,6 +22,7 @@ class Detail extends LitElement {
     client: { attribute: false },
     record: { attribute: false },
     photos: { attribute: false },
+    back: { attribute: false },
     at: { state: true },
     shown: { state: true },
     claims: { state: true },
@@ -31,6 +32,8 @@ class Detail extends LitElement {
   declare client: PerkeepClient;
   declare record: string;
   declare photos: Item[];
+  /** The feed address the record was opened from. */
+  declare back: string;
   /** The date of the past step shown. Absent shows the record as it is now. */
   declare private at?: string;
   /** `item` is absent when there is no record to show. */
@@ -127,7 +130,7 @@ class Detail extends LitElement {
     if (!found || (!item && !this.at)) {
       return html`<p role="alert">
         ${found ? 'This blob is not a record.' : 'There is no record with this reference.'}
-        <a href="#/">Back to feed</a>
+        <a href=${this.back}>Back to feed</a>
       </p>`;
     }
     return html`<div class="columns">
