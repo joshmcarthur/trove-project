@@ -7,6 +7,7 @@ dependencies = [
     "pydantic>=2.14",
     "sqlite-vec>=0.1,<0.2",
     "trove-decisions",
+    "trove-http",
     "trove-perkeep",
     "trove-provider-openrouter",
     "trove-tool-embed",
@@ -17,6 +18,9 @@ dev = ["pytest"]
 
 [project.entry-points."trove.plugins"]
 search = "trove_search.plugin:plugin"
+
+[project.entry-points."trove.http.mounts"]
+search = "trove_search.plugin:mounts"
 
 [build-system]
 requires = ["uv_build>=0.9.4,<0.12"]

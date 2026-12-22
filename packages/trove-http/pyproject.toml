@@ -1,0 +1,19 @@
+[project]
+name = "trove-http"
+version = "0.1.0"
+description = "One HTTP server for Trove plugins to mount apps on"
+requires-python = ">=3.13"
+dependencies = ["trove-perkeep"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.entry-points."trove.plugins"]
+http = "trove_http.plugin:plugin"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "trove_http"
