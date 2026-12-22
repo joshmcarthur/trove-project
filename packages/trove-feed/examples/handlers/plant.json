@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "id": "plant",
+  "match": { "camliNodeType": "example.com:plant" },
+  "card": { "title": "title", "fields": [{ "attr": "lastWatered", "label": "Watered", "as": "ago" }] },
+  "tile": { "title": "title", "badge": "lastWatered" },
+  "actions": [{ "label": "Watered today", "set": { "lastWatered": "$today" } }],
+  "module": "plant.js",
+  "elements": { "detail": "example-plant-detail" }
+}

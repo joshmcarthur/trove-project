@@ -1,0 +1,17 @@
+# Optional override that adds your own feed handlers from a folder.
+#
+#   export TROVE_FEED_HANDLERS_DIR=/path/to/handlers
+#   docker compose -f compose.yaml -f compose.handlers.yaml up -d
+#
+# The files load without a sign-in. See "Feed handlers" in README.md.
+services:
+  trove:
+    environment:
+      TROVE_FEED_HANDLERS: /etc/trove/feed-handlers
+    volumes:
+      - type: bind
+        source: ${TROVE_FEED_HANDLERS_DIR:?set TROVE_FEED_HANDLERS_DIR to the handler folder}
+        target: /etc/trove/feed-handlers
+        read_only: true
+        bind:
+          create_host_path: false

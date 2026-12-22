@@ -1,0 +1,7 @@
+{
+  "api": 1,
+  "id": "recipe",
+  "match": { "camliNodeType": "example.com:recipe" },
+  "card": { "title": "title", "fields": [{ "attr": "cookMinutes", "label": "Cook minutes" }] },
+  "tile": { "title": "title", "badge": "cookMinutes" }
+}

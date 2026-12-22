@@ -1,16 +1,19 @@
 """Serve the built feed app at ``/trove/feed/``.
 
-The app is static files. The browser calls Perkeep itself, so nothing here
-reads the archive and the files need no sign-in.
+The app is static files, plus the owner's handler files. The browser calls
+Perkeep itself, so nothing here reads the archive and the files need no sign-in.
 """
 
 import argparse
+import os
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from wsgiref.types import StartResponse, WSGIEnvironment
 
 from trove_http import Mount
+
+from trove_feed import handlers
 
 # Vite writes the build here. It is not in Git.
 STATIC = Path(__file__).parent / "static"
@@ -38,14 +41,18 @@ SECURITY_HEADERS = (
 class FeedApp:
     """Serves the files found at start, and no other path on disk."""
 
-    def __init__(self, root: Path) -> None:
-        self._files = {
-            "/" + path.relative_to(root).as_posix(): (
-                CONTENT_TYPES.get(path.suffix, "application/octet-stream"),
-                path.read_bytes(),
-            )
+    def __init__(self, root: Path, extra: Mapping[str, bytes] | None = None) -> None:
+        built = {
+            "/" + path.relative_to(root).as_posix(): path.read_bytes()
             for path in root.rglob("*")
             if path.is_file()
+        }
+        self._files = {
+            path: (
+                CONTENT_TYPES.get(Path(path).suffix, "application/octet-stream"),
+                body,
+            )
+            for path, body in {**built, **(extra or {})}.items()
         }
 
     def __call__(
@@ -97,4 +104,5 @@ def mounts(args: argparse.Namespace) -> Sequence[Mount]:
             flush=True,
         )
         return ()
-    return (Mount("/feed", FeedApp(STATIC)),)
+    extra = handlers.collect(os.environ.get("TROVE_FEED_HANDLERS"))
+    return (Mount("/feed", FeedApp(STATIC, extra)),)
