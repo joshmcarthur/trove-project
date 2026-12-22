@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { claimDates, planEdit, planSet, planUndo, resolveSet, said, writeOf } from '../src/model/changes';
+import type { PerkeepClient } from '../src/perkeep/client';
+import { WriteError, applyEdit, applyEdits } from '../src/perkeep/write';
 
 const NOW = new Date(2026, 11, 22, 9, 30);
 
@@ -99,6 +101,54 @@ describe('planEdit', () => {
     const changes = planEdit({ camliDefVis: ['hide'] }, { set: { camliDefVis: '' } });
     expect(changes.map(writeOf)).toEqual([{ type: 'del-attribute', attr: 'camliDefVis' }]);
     expect(said(changes)).toBe('visible again');
+  });
+});
+
+describe('set membership', () => {
+  it('adds only new members, removes one value, and undoes each', () => {
+    const attrs = { camliMember: ['a', 'b'] };
+    const added = planEdit(attrs, { addMembers: ['b', 'c', 'c', 'd'] });
+    expect(added.map(writeOf)).toEqual([
+      { type: 'add-attribute', attr: 'camliMember', value: 'c' },
+      { type: 'add-attribute', attr: 'camliMember', value: 'd' },
+    ]);
+    expect(said(added)).toBe('2 records added to the set');
+    expect(planUndo({ camliMember: ['a', 'b', 'c', 'd'] }, added).map(({ type, value }) => [type, value])).toEqual([
+      ['del-attribute', 'c'],
+      ['del-attribute', 'd'],
+    ]);
+
+    const removed = planEdit(attrs, { removeMember: 'a' });
+    expect(removed.map(writeOf)).toEqual([{ type: 'del-attribute', attr: 'camliMember', value: 'a' }]);
+    expect(said(removed)).toBe('1 record removed from the set');
+    expect(planEdit(attrs, { removeMember: 'z' })).toEqual([]);
+  });
+});
+
+/** Records with one tag each. A claim fails for the record or value named. */
+function fake(failing: string): PerkeepClient {
+  return {
+    describe: async (ref: string) => ({ [ref]: { permanode: { attr: { tag: ref === 'held' ? ['x'] : ['y'] } } } }),
+    claims: async () => [],
+    claim: async (ref: string, _type: string, _attr: string, value: string) => {
+      if (ref === failing || value === failing) throw new Error('offline');
+    },
+  } as unknown as PerkeepClient;
+}
+
+describe('a write on many records', () => {
+  it('says which were saved, leaves out the unchanged, and goes past a failure', async () => {
+    const { saved, failed } = await applyEdits(fake('bad'), ['a', 'held', 'bad', 'b'], { addTag: 'x' });
+    expect(saved.map(({ ref }) => ref)).toEqual(['a', 'b']);
+    expect(saved[0]!.changes).toEqual([{ attr: 'tag', after: 'x', one: true }]);
+    expect(failed.map(({ ref }) => ref)).toEqual(['bad']);
+  });
+
+  it('keeps apart the members that were added and those that were not', async () => {
+    const error = await applyEdit(fake('m2'), 'set', { addMembers: ['m1', 'm2', 'm3'] }).catch((thrown) => thrown);
+    expect(error).toBeInstanceOf(WriteError);
+    expect(error.written.map(({ after }: { after: string }) => after)).toEqual(['m1']);
+    expect(error.unwritten.map(({ after }: { after: string }) => after)).toEqual(['m2', 'm3']);
   });
 });
 

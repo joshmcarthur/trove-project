@@ -13,11 +13,12 @@ import {
 } from '../model/changes';
 import type { PerkeepClient } from './client';
 
-/** A write that stopped. `written` says which changes were saved before it did. */
+/** A write that stopped: `written` was saved before it did, `unwritten` was not. */
 export class WriteError extends Error {
   constructor(
     cause: unknown,
     readonly written: readonly Change[],
+    readonly unwritten: readonly Change[] = [],
   ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.name = 'WriteError';
@@ -44,7 +45,7 @@ async function send(
     try {
       await client.claim(ref, type, attr, value, dates[index]);
     } catch (error) {
-      throw new WriteError(error, changes.slice(0, index));
+      throw new WriteError(error, changes.slice(0, index), changes.slice(index));
     }
   }
 }
@@ -63,6 +64,35 @@ export async function applyEdit(client: PerkeepClient, ref: string, edit: Edit, 
   const changes = planEdit(attrs, edit);
   await send(client, ref, changes, changes.map(writeOf), claims, now);
   return changes;
+}
+
+/** One edit on many records. A record that fails does not stop the others. */
+export async function applyEdits(client: PerkeepClient, refs: readonly string[], edit: Edit) {
+  const saved: { ref: string; changes: Change[] }[] = [];
+  const failed: { ref: string; error: unknown }[] = [];
+  for (const ref of refs) {
+    try {
+      const changes = await applyEdit(client, ref, edit);
+      if (changes.length) saved.push({ ref, changes });
+    } catch (error) {
+      failed.push({ ref, error });
+    }
+  }
+  return { saved, failed };
+}
+
+/** A new set with no members yet. One that gets no name is hidden again. */
+export async function createSet(client: PerkeepClient, name: string): Promise<string> {
+  const title = name.trim();
+  if (!title) throw new Error('A set needs a name.');
+  const ref = await client.createPermanode();
+  try {
+    await client.claim(ref, 'set-attribute', 'title', title);
+  } catch (error) {
+    await client.claim(ref, 'set-attribute', 'camliDefVis', 'hide').catch(() => {});
+    throw error;
+  }
+  return ref;
 }
 
 export async function undoSet(

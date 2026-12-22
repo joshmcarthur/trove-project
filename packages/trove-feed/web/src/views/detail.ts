@@ -163,7 +163,7 @@ class Detail extends LitElement {
     if (!found || (!item && !at)) {
       return html`<p role="alert">
         ${found ? 'This blob is not a record.' : 'There is no record with this reference.'}
-        <a href=${this.back}>Back to feed</a>
+        <a href=${this.back}>${this.back.startsWith('#/?') || this.back === '#/' ? 'Back to feed' : 'Back'}</a>
       </p>`;
     }
     return html`<div class="columns">

@@ -46,6 +46,19 @@ The record view edits the title, caption (`description`) and tags, hides the
 record, and marks a link as read (`read`). Hidden records are listed at
 `#/hidden`. Each write has Undo, which adds claims and deletes nothing.
 
+## Organise
+
+"Select" on a list tags the selected records, adds them to a set, or downloads
+their files as one zip (Perkeep's `download/` handler). A set is a permanode
+with a `title` and `camliMember` claims, so a set starts from a selection. Undo
+of a new set hides it. The feed shows the records tagged `important`, and those
+of this day in the 10 years before. Unsorted lists the records with no title and
+no tag.
+
+Perkeep v0.12 can stop answering searches when searches and uploads run at the
+same time: its index keeps a lock. Restart Perkeep to free it. The live tests
+can cause this, so if they time out, restart the throwaway `perkeep` service.
+
 ## Develop handlers
 
 Name a folder of [handlers](../HANDLERS.md) when you start the dev server:
