@@ -6,10 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 from search_helpers import World, ref
+from trove_http import HttpServer, Mount
 from trove_perkeep import PerkeepError
 from trove_search import mcp_http
 from trove_search import plugin as search
-from trove_search.mcp_http import McpServer
+from trove_search.mcp_http import McpApp
 from trove_search.tools import MAX_RESPONSE_BYTES, render
 
 TOKEN = "t" * 40
@@ -25,7 +26,7 @@ class Rpc:
         if token is not None:
             sent["Authorization"] = f"Bearer {token}"
         connection.request(
-            "POST", "/mcp", body if raw else json.dumps(body).encode(), sent
+            "POST", "/trove/mcp", body if raw else json.dumps(body).encode(), sent
         )
         response = connection.getresponse()
         data = response.read()
@@ -57,7 +58,8 @@ def serve(world):
     servers = []
 
     def start(origins=frozenset()):
-        server = McpServer(("127.0.0.1", 0), TOKEN, world.searcher(), origins)
+        app = McpApp(TOKEN, world.searcher(), origins)
+        server = HttpServer(("127.0.0.1", 0), [Mount("/mcp", app)])
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         servers.append(server)
         return Rpc(server), server
@@ -165,11 +167,11 @@ def test_only_post_to_mcp_is_served(serve):
     rpc, _ = serve()
 
     get = http.client.HTTPConnection("127.0.0.1", rpc.port, timeout=5)
-    get.request("GET", "/mcp", headers={"Authorization": f"Bearer {TOKEN}"})
+    get.request("GET", "/trove/mcp", headers={"Authorization": f"Bearer {TOKEN}"})
     other = http.client.HTTPConnection("127.0.0.1", rpc.port, timeout=5)
     other.request(
         "POST",
-        "/other",
+        "/trove/mcp/other",
         b"{}",
         {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
     )
@@ -186,7 +188,7 @@ def test_body_size_is_bounded_and_needs_a_length(serve):
     big, _ = rpc.post(b"x" * (mcp_http.MAX_BODY_BYTES + 1), raw=True)
     sock = socket.create_connection(("127.0.0.1", rpc.port), timeout=5)
     sock.sendall(
-        f"POST /mcp HTTP/1.0\r\nAuthorization: Bearer {TOKEN}\r\n"
+        f"POST /trove/mcp HTTP/1.0\r\nAuthorization: Bearer {TOKEN}\r\n"
         "Content-Type: application/json\r\n\r\n".encode()
     )
     status_line = sock.recv(100).split(b"\r\n")[0]
@@ -194,19 +196,6 @@ def test_body_size_is_bounded_and_needs_a_length(serve):
 
     assert big.status == 413
     assert b"411" in status_line
-
-
-def test_connections_beyond_the_cap_get_503(serve):
-    rpc, server = serve()
-    for _ in range(mcp_http.MAX_CONNECTIONS):
-        server._slots.acquire()
-
-    response, _ = rpc.call("ping")
-
-    assert response.status == 503
-    for _ in range(mcp_http.MAX_CONNECTIONS):
-        server._slots.release()
-    assert rpc.call("ping")[0].status == 200
 
 
 def test_calls_are_rate_limited_as_a_tool_error(serve, monkeypatch):
@@ -286,63 +275,41 @@ def test_a_payload_that_cannot_be_cut_becomes_an_error():
     assert len(json.dumps(result).encode()) <= MAX_RESPONSE_BYTES
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def args_for(tmp_path, port):
+def args_for(tmp_path, embed_model="google/test"):
     return SimpleNamespace(
-        mcp_bind=f"127.0.0.1:{port}",
-        search_db=str(tmp_path / "s.sqlite3"),
-        embed_model="google/test",
+        search_db=str(tmp_path / "s.sqlite3"), embed_model=embed_model
     )
 
 
-def test_the_service_is_off_without_a_token(monkeypatch, tmp_path):
+def test_the_mount_is_off_without_a_token(monkeypatch, tmp_path):
     monkeypatch.delenv("TROVE_MCP_TOKEN", raising=False)
     monkeypatch.delenv("TROVE_MCP_TOKEN_FILE", raising=False)
 
-    assert search._services(SimpleNamespace()) == ()
+    assert search.mounts(args_for(tmp_path)) == ()
 
 
-def test_a_short_or_unreadable_token_keeps_the_service_off(monkeypatch, tmp_path):
+def test_the_mount_is_off_without_an_embed_model(monkeypatch, tmp_path):
+    monkeypatch.setenv("TROVE_MCP_TOKEN", TOKEN)
+
+    assert search.mounts(args_for(tmp_path, embed_model=None)) == ()
+
+
+def test_a_short_or_unreadable_token_keeps_the_mount_off(monkeypatch, tmp_path):
     monkeypatch.setenv("TROVE_MCP_TOKEN", "short")
-    assert search._services(SimpleNamespace()) == ()
+    assert search.mounts(args_for(tmp_path)) == ()
 
     monkeypatch.delenv("TROVE_MCP_TOKEN")
     monkeypatch.setenv("TROVE_MCP_TOKEN_FILE", str(tmp_path / "missing"))
-    assert search._services(SimpleNamespace()) == ()
+    assert search.mounts(args_for(tmp_path)) == ()
 
 
-def test_the_service_starts_from_a_token_file_and_stops(monkeypatch, tmp_path):
+def test_a_token_file_mounts_mcp(monkeypatch, tmp_path):
     token_file = tmp_path / "token"
     token_file.write_text(TOKEN + "\n")
     monkeypatch.setenv("TROVE_MCP_TOKEN_FILE", str(token_file))
     monkeypatch.delenv("TROVE_MCP_TOKEN", raising=False)
-    port = free_port()
 
-    (service,) = search._services(args_for(tmp_path, port))
-    service.start()
-    try:
-        rpc = Rpc(SimpleNamespace(server_address=("127.0.0.1", port)))
-        assert rpc.call("ping")[0].status == 200
-        assert rpc.call("ping", token="wrong")[0].status == 401
-    finally:
-        service.stop()
-    with pytest.raises(OSError):
-        socket.create_connection(("127.0.0.1", port), timeout=1)
+    (mount,) = search.mounts(args_for(tmp_path))
 
-
-def test_a_bind_error_does_not_raise_and_stays_off(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("TROVE_MCP_TOKEN", TOKEN)
-    with socket.socket() as taken:
-        taken.bind(("127.0.0.1", 0))
-        taken.listen()
-        (service,) = search._services(args_for(tmp_path, taken.getsockname()[1]))
-
-        service.start()
-        service.stop()
-
-    assert "MCP server is off" in capsys.readouterr().err
+    assert mount.prefix == "/mcp"
+    assert mount.app.token == TOKEN.encode()

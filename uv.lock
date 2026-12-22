@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [options]
-exclude-newer = "2026-12-08T08:25:57.475527Z"
+exclude-newer = "2026-12-20T23:44:31.054727Z"
 exclude-newer-span = "PT24H"
 
 [manifest]
@@ -11,6 +11,7 @@ members = [
     "trove",
     "trove-decision-openrouter",
     "trove-decisions",
+    "trove-http",
     "trove-perkeep",
     "trove-provider-openrouter",
     "trove-search",
@@ -767,6 +768,7 @@ dev = [
     { name = "ruff" },
     { name = "trove-decision-openrouter" },
     { name = "trove-decisions" },
+    { name = "trove-http" },
     { name = "trove-perkeep" },
     { name = "trove-provider-openrouter" },
     { name = "trove-search" },
@@ -804,6 +806,7 @@ dev = [
     { name = "ruff" },
     { name = "trove-decision-openrouter", editable = "packages/trove-decision-openrouter" },
     { name = "trove-decisions", editable = "packages/trove-decisions" },
+    { name = "trove-http", editable = "packages/trove-http" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
     { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
     { name = "trove-search", editable = "packages/trove-search" },
@@ -866,6 +869,25 @@ requires-dist = [
 dev = [{ name = "pytest" }]
 
 [[package]]
+name = "trove-http"
+version = "0.1.0"
+source = { editable = "packages/trove-http" }
+dependencies = [
+    { name = "trove-perkeep" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "trove-perkeep", editable = "packages/trove-perkeep" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
+
+[[package]]
 name = "trove-perkeep"
 version = "0.1.0"
 source = { editable = "packages/trove-perkeep" }
@@ -903,6 +925,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "sqlite-vec" },
     { name = "trove-decisions" },
+    { name = "trove-http" },
     { name = "trove-perkeep" },
     { name = "trove-provider-openrouter" },
     { name = "trove-tool-embed" },
@@ -918,6 +941,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14" },
     { name = "sqlite-vec", specifier = ">=0.1,<0.2" },
     { name = "trove-decisions", editable = "packages/trove-decisions" },
+    { name = "trove-http", editable = "packages/trove-http" },
     { name = "trove-perkeep", editable = "packages/trove-perkeep" },
     { name = "trove-provider-openrouter", editable = "packages/trove-provider-openrouter" },
     { name = "trove-tool-embed", editable = "packages/trove-tool-embed" },

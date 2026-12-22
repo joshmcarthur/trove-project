@@ -230,6 +230,11 @@ export TROVE_MCP_TOKEN_PATH="$PWD/trove-mcp-token"
 docker compose -f deploy/perkeep/compose.yaml -f deploy/perkeep/compose.mcp.yaml up -d
 ```
 
+`trove-http` is one server for all Trove apps. Each app has its own path from
+`/trove`, and `/trove/mcp` belongs to MCP alone. Another app, for example one at
+`/trove/feed`, sits beside it and not under it. `TROVE_HTTP_BIND` sets the server's
+address inside the container (`0.0.0.0:3180`).
+
 The server speaks plain HTTP on `127.0.0.1:3180` (`TROVE_MCP_PORT` changes the
 host port). Use Tailscale for TLS and for reach from your other devices, in the
 same way as for Perkeep. Use a different HTTPS port, because Perkeep may hold 443:
@@ -243,20 +248,20 @@ Never use `tailscale funnel`. Add the server to a client that accepts a static
 
 ```bash
 claude mcp add --transport http trove \
-  https://<host>.<tailnet>.ts.net:8443/mcp \
+  https://<host>.<tailnet>.ts.net:8443/trove/mcp \
   --header "Authorization: Bearer $(cat trove-mcp-token)"
 ```
 
 A client that can only sign in with OAuth cannot use this server.
 
-What the server checks and bounds:
+What MCP checks and bounds:
 
-- The endpoint is `POST /mcp` only. It needs `Authorization: Bearer <token>`.
+- MCP has one endpoint, `POST /trove/mcp`. It needs `Authorization: Bearer <token>`.
   A request with an `Origin` header is refused unless the origin is in
   `TROVE_MCP_ALLOWED_ORIGINS` (a comma list, empty by default).
 - Tool inputs are strict. A record ref must be a full `sha224-` ref. A result has
   at most 20 hits, a response at most 64 KiB, and a call at most 30 seconds.
-  The server allows 8 connections and 30 calls in 10 seconds.
+  MCP allows 30 calls in 10 seconds. The shared server allows 32 connections.
 - It logs one JSON line per call (tool, mode, query length, count, time). It
   never logs the query, the results or the token. Use `docker compose logs trove`.
 - The container can also be reached by `perkeep` and `proxy` on the private

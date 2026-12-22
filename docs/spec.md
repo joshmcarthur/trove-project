@@ -57,6 +57,15 @@ Tools receive bounded content and must publish deterministic JSON results.
 The `trove-perkeep-runtime` monitor loads plugins from the `trove.plugins` entry-point
 group. Decisions is one of them. See `docs/concepts.md`.
 
+The `http` plugin (`trove-http`) runs one HTTP server. A package adds a WSGI app
+with a `trove.http.mounts` entry point. The entry point names a callable that
+takes the parsed arguments and returns `Mount(prefix, app)` values. It returns
+none when its app is not configured, and the server stays off with no mounts.
+The server puts `/trove` in front of every prefix, so one proxy rule reaches all
+apps. MCP declares `/mcp` and is at `/trove/mcp`. A feed app would declare
+`/feed` and be at `/trove/feed`, not under MCP.
+The server authenticates nothing: each app must do its own authentication.
+
 Tool entries are discovered from the `trove.decisions.tools` Python package entry-point
 group. A derived image can add a tool package without changing core package
 source.
