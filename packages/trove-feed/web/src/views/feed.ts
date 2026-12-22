@@ -8,11 +8,12 @@ import type { HandlerApi, Item } from '../handlers/contract';
 import { card, cardStyles, opens, tile, titleOf } from '../handlers/parts';
 import { type Entry, groupDays } from '../model/days';
 import { toItem } from '../model/item';
+import { printRoute, type Search } from '../model/route';
+import { constraintFor } from '../model/search';
 import type { PerkeepClient } from '../perkeep/client';
 import type { Meta, SearchQuery } from '../perkeep/types';
 
 const QUERY: SearchQuery = {
-  constraint: { permanode: { skipHidden: true } },
   sort: '-created',
   limit: 50,
   describe: { rules: [{ attrs: ['camliContent', 'camliMember'] }] },
@@ -26,6 +27,7 @@ const isPhoto = (item: Item) => {
 class Feed extends LitElement {
   static properties = {
     client: { attribute: false },
+    search: { attribute: false },
     items: { state: true },
     next: { state: true },
     loading: { state: true },
@@ -33,6 +35,7 @@ class Feed extends LitElement {
   };
 
   declare client: PerkeepClient;
+  declare search: Search;
   declare private items: Item[];
   declare private next?: string;
   declare private loading: boolean;
@@ -41,6 +44,10 @@ class Feed extends LitElement {
   private readonly meta: Meta = {};
   private api?: HandlerApi;
   private observer?: IntersectionObserver;
+  /** The address of the search shown, and a count that outdates its requests. */
+  private shown?: string;
+  private searches = 0;
+  private query: SearchQuery = QUERY;
 
   constructor() {
     super();
@@ -64,8 +71,17 @@ class Feed extends LitElement {
     super.disconnectedCallback();
   }
 
-  protected firstUpdated() {
-    this.api = createApi(this.client, (ref) => toItem(ref, this.meta));
+  protected willUpdate(changed: Map<string, unknown>) {
+    if (changed.has('client')) this.api = createApi(this.client, (ref) => toItem(ref, this.meta));
+    if (!changed.has('search')) return;
+    const address = printRoute({ view: 'feed', ...this.search });
+    if (address === this.shown) return;
+    this.shown = address;
+    this.query = { ...QUERY, constraint: constraintFor(this.search) };
+    this.searches++;
+    this.items = [];
+    this.next = undefined;
+    this.loading = false;
     void this.load();
   }
 
@@ -84,8 +100,11 @@ class Feed extends LitElement {
     if (this.loading) return;
     this.loading = true;
     this.error = '';
+    const search = this.searches;
     try {
-      const page = await this.client.query({ ...QUERY, continue: this.next });
+      const page = await this.client.query({ ...this.query, continue: this.next });
+      // A slow answer to an older search must not replace a newer one.
+      if (search !== this.searches) return;
       Object.assign(this.meta, page.meta);
       const shown = new Set(this.items.map((item) => item.ref));
       const added = page.refs
@@ -95,9 +114,10 @@ class Feed extends LitElement {
       this.items = [...this.items, ...added];
       this.next = page.next;
     } catch (error) {
+      if (search !== this.searches) return;
       this.error = error instanceof Error ? error.message : String(error);
     } finally {
-      this.loading = false;
+      if (search === this.searches) this.loading = false;
     }
   }
 
@@ -142,7 +162,9 @@ class Feed extends LitElement {
     }
     if (this.loading) return html`<p role="status">Loading…</p>`;
     if (this.next) return html`<button class="more" @click=${() => this.load()}>Load more</button>`;
-    return this.items.length ? nothing : html`<p>Nothing here yet.</p>`;
+    if (this.items.length) return nothing;
+    if (!this.search.q && this.search.chip === 'all') return html`<p>Nothing here yet.</p>`;
+    return html`<p role="status">Nothing matches. The text inside files is not searchable.</p>`;
   }
 
   render() {

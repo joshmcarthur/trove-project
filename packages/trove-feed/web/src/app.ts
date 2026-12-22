@@ -1,10 +1,11 @@
 import './views/detail';
 import './views/feed';
+import './views/searchbar';
 
 import { LitElement, css, html, nothing } from 'lit';
 
 import type { Item, PkOpenDetail } from './handlers/contract';
-import { isBlobRef, parseRoute, printRoute, type Route } from './model/route';
+import { isBlobRef, parseRoute, printRoute, type FeedRoute, type Route } from './model/route';
 import { PerkeepClient, PerkeepError } from './perkeep/client';
 
 /** The focused element, through shadow roots. */
@@ -20,12 +21,15 @@ class App extends LitElement {
     error: { state: true },
     route: { state: true },
     photos: { state: true },
+    feed: { state: true },
   };
 
   declare private client?: PerkeepClient;
   declare private error?: unknown;
   declare private route: Route;
   declare private photos: Item[];
+  /** The search the feed shows, also while a record is open. */
+  declare private feed: FeedRoute;
 
   // Where the feed was when a record was opened.
   private feedScroll = 0;
@@ -35,6 +39,7 @@ class App extends LitElement {
     super();
     this.route = parseRoute(location.hash);
     this.photos = [];
+    this.feed = this.route.view === 'feed' ? this.route : { view: 'feed', q: '', chip: 'all' };
   }
 
   connectedCallback() {
@@ -52,16 +57,28 @@ class App extends LitElement {
 
   private readonly navigate = async () => {
     const route = parseRoute(location.hash);
-    if (this.route.view === 'feed' && route.view !== 'feed') {
+    const from = this.route.view;
+    if (from === 'feed' && route.view !== 'feed') {
       this.feedScroll = window.scrollY;
       this.opener = focused();
     }
     this.route = route;
+    const searched = route.view === 'feed' && printRoute(route) !== printRoute(this.feed);
+    if (route.view === 'feed') this.feed = route;
     await this.updateComplete;
-    if (route.view !== 'feed') return window.scrollTo(0, 0);
+    // A new search starts at its top, and leaves the focus where the user is.
+    if (route.view !== 'feed' || searched) return window.scrollTo(0, 0);
+    if (from === 'feed') return;
     window.scrollTo(0, this.feedScroll);
     if (this.opener?.isConnected) this.opener.focus({ preventScroll: true });
   };
+
+  private search({ detail: q }: CustomEvent<string>) {
+    const hash = printRoute({ ...this.feed, q });
+    // Typing on in a search is one step of history, so Back leaves the search.
+    if (this.route.view === 'feed' && this.route.q) location.replace(hash);
+    else location.hash = hash;
+  }
 
   private open({ detail }: CustomEvent<PkOpenDetail>) {
     if (isBlobRef(detail.ref)) location.hash = printRoute({ view: 'item', ref: detail.ref });
@@ -90,6 +107,17 @@ class App extends LitElement {
     header a {
       margin: 0 0 0 auto;
       color: inherit;
+      white-space: nowrap;
+    }
+    pk-search {
+      flex: 1;
+      min-width: 0;
+      max-width: 420px;
+    }
+    @media (max-width: 500px) {
+      .name {
+        display: none;
+      }
     }
     /* Frame 4 of Perkeep's 6 x 2 mascot sprite, the one its header rests on. */
     .keepy {
@@ -123,16 +151,23 @@ class App extends LitElement {
     if (client) {
       // The feed stays when a record is open, so Back needs no new fetch.
       return html`<div ?hidden=${route.view !== 'feed'}>
+          <pk-chips .search=${this.feed}></pk-chips>
           <pk-feed
             .client=${client}
+            .search=${this.feed}
             @pk-photos=${(event: CustomEvent<Item[]>) => (this.photos = event.detail)}
           ></pk-feed>
         </div>
         ${route.view === 'item'
-          ? html`<pk-detail .client=${client} .record=${route.ref} .photos=${this.photos}></pk-detail>`
+          ? html`<pk-detail
+              .client=${client}
+              .record=${route.ref}
+              .photos=${this.photos}
+              .back=${printRoute(this.feed)}
+            ></pk-detail>`
           : nothing}
         ${route.view === 'bad'
-          ? html`<p role="alert">This address does not name a record. <a href="#/">Back to feed</a></p>`
+          ? html`<p role="alert">This address does not name a record. <a href=${printRoute(this.feed)}>Back to feed</a></p>`
           : nothing}`;
     }
     if (!this.error) return html`<p role="status">Loading…</p>`;
@@ -147,8 +182,15 @@ class App extends LitElement {
   render() {
     return html`
       <header>
-        <span class="keepy"></span>Perkeep
-        ${this.route.view === 'feed' ? nothing : html`<a href="#/">Back to feed</a>`}
+        <span class="keepy"></span><span class="name">Perkeep</span>
+        <pk-search
+          .value=${this.feed.q}
+          .view=${this.route.view}
+          @pk-search=${this.search}
+        ></pk-search>
+        ${this.route.view === 'feed'
+          ? nothing
+          : html`<a href=${printRoute(this.feed)}>Back to feed</a>`}
       </header>
       <main class=${this.route.view === 'item' ? 'wide' : ''} @pk-open=${this.open}>${this.content()}</main>
     `;
