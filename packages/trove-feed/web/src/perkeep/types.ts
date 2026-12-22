@@ -16,6 +16,7 @@ export interface FileInfo {
   size: number;
   mimeType?: string;
   time?: string;
+  modTime?: string;
 }
 
 export interface DescribedBlob {
@@ -34,7 +35,7 @@ export interface SearchQuery {
   sort?: '-created' | 'created' | '-mod' | 'mod';
   limit?: number;
   continue?: string;
-  describe?: { depth?: number; at?: string };
+  describe?: { depth?: number; at?: string; rules?: { attrs: string[] }[] };
 }
 
 export interface SearchPage {

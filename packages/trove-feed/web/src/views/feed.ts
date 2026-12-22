@@ -1,0 +1,215 @@
+import '../handlers/host';
+
+import { LitElement, css, html, nothing } from 'lit';
+
+import { createApi } from '../handlers/api';
+import { registry } from '../handlers/builtin';
+import type { HandlerApi, Item } from '../handlers/contract';
+import { card, cardStyles, titleOf } from '../handlers/parts';
+import { type Entry, groupDays } from '../model/days';
+import { toItem } from '../model/item';
+import type { PerkeepClient } from '../perkeep/client';
+import type { Meta, SearchQuery } from '../perkeep/types';
+
+const QUERY: SearchQuery = {
+  constraint: { permanode: { skipHidden: true } },
+  sort: '-created',
+  limit: 50,
+  describe: { rules: [{ attrs: ['camliContent', 'camliMember'] }] },
+};
+
+const isPhoto = (item: Item) => {
+  const handler = registry.pick(item);
+  return !!handler?.builtin && handler.manifest.id === 'photo';
+};
+
+class Feed extends LitElement {
+  static properties = {
+    client: { attribute: false },
+    items: { state: true },
+    next: { state: true },
+    loading: { state: true },
+    error: { state: true },
+  };
+
+  declare client: PerkeepClient;
+  declare private items: Item[];
+  declare private next?: string;
+  declare private loading: boolean;
+  declare private error: string;
+
+  private readonly meta: Meta = {};
+  private api?: HandlerApi;
+  private observer?: IntersectionObserver;
+
+  constructor() {
+    super();
+    this.items = [];
+    this.loading = false;
+    this.error = '';
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && this.next && !this.error) void this.load();
+      },
+      { rootMargin: '600px' },
+    );
+  }
+
+  disconnectedCallback() {
+    this.observer?.disconnect();
+    super.disconnectedCallback();
+  }
+
+  protected firstUpdated() {
+    this.api = createApi(this.client, (ref) => toItem(ref, this.meta));
+    void this.load();
+  }
+
+  protected updated() {
+    // Observing again reports a button that is still in view after a page.
+    this.observer?.disconnect();
+    const more = this.renderRoot.querySelector('.more');
+    if (more && !this.loading) this.observer?.observe(more);
+  }
+
+  private async load(): Promise<void> {
+    if (this.loading) return;
+    this.loading = true;
+    this.error = '';
+    try {
+      const page = await this.client.query({ ...QUERY, continue: this.next });
+      Object.assign(this.meta, page.meta);
+      const shown = new Set(this.items.map((item) => item.ref));
+      const added = page.refs
+        .filter((ref) => !shown.has(ref))
+        .map((ref) => toItem(ref, this.meta))
+        .filter((item) => item !== undefined);
+      this.items = [...this.items, ...added];
+      this.next = page.next;
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private photos(items: Item[]) {
+    // One large, then four places. The last says how many more there are.
+    const shown = items.slice(0, items.length > 5 ? 4 : 5);
+    const rest = items.length - shown.length;
+    return card(
+      'Photos',
+      `${items.length}`,
+      html`<div class="group n${shown.length + (rest ? 1 : 0)}">
+        ${shown.map(
+          (item, index) =>
+            html`<img src=${this.api!.thumbnailUrl(item, index ? 300 : 1200)} alt=${titleOf(item)} loading="lazy" />`,
+        )}
+        ${rest ? html`<span>+${rest}</span>` : nothing}
+      </div>`,
+    );
+  }
+
+  private entry(entry: Entry) {
+    if (entry.photos) return this.photos(entry.items);
+    return html`<pk-handler
+      .api=${this.api}
+      .handler=${registry.pick(entry.item)}
+      .item=${entry.item}
+    ></pk-handler>`;
+  }
+
+  private status() {
+    if (this.error) {
+      return html`<div role="alert">
+        <p>Could not load the feed. ${this.error}</p>
+        <button @click=${() => this.load()}>Try again</button>
+      </div>`;
+    }
+    if (this.loading) return html`<p role="status">Loading…</p>`;
+    if (this.next) return html`<button class="more" @click=${() => this.load()}>Load more</button>`;
+    return this.items.length ? nothing : html`<p>Nothing here yet.</p>`;
+  }
+
+  render() {
+    const days = groupDays(this.items, isPhoto, new Date());
+    return html`${days.map(
+      (day) => html`<section>
+        <h2>${day.label}</h2>
+        ${day.entries.map((entry) => this.entry(entry))}
+      </section>`,
+    )}
+    <footer>${this.status()}</footer>`;
+  }
+
+  static styles = [
+    cardStyles,
+    css`
+      h2 {
+        margin: 24px 0 8px;
+        font-size: 14px;
+      }
+      section:first-child h2 {
+        margin-top: 0;
+      }
+      pk-handler {
+        display: block;
+      }
+      section > * + * {
+        margin-top: 12px;
+      }
+      .group {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+      }
+      /* The small photos fill the row under the large one. */
+      .group.n2 {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .group.n3 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .group.n4 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .group > * {
+        width: 100%;
+        height: 100%;
+        aspect-ratio: 1;
+        object-fit: cover;
+      }
+      .group > :first-child {
+        grid-column: 1 / -1;
+        aspect-ratio: 16 / 9;
+      }
+      .group span {
+        display: grid;
+        place-items: center;
+        background: var(--pk-select);
+        border-radius: 4px;
+        font-size: 18px;
+      }
+      footer {
+        margin-top: 16px;
+        text-align: center;
+      }
+      button {
+        min-height: 44px;
+        padding: 0 20px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        background: var(--pk-surface);
+        color: var(--pk-text);
+        font: inherit;
+        cursor: pointer;
+      }
+    `,
+  ];
+}
+
+customElements.define('pk-feed', Feed);

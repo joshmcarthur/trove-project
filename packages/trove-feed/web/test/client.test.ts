@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { toItem } from '../src/model/item';
 import { PerkeepClient, blobRef } from '../src/perkeep/client';
 
 const CONFIG = {
@@ -95,5 +96,60 @@ describe.skipIf(!origin || !password)('PerkeepClient with a real Perkeep', () =>
     expect(then[first]?.permanode?.attr.title).toEqual(['one']);
     const titles = (await client.claims(first)).filter((claim) => claim.attr === 'title');
     expect(titles.map((claim) => claim.value).sort()).toEqual(['one', 'renamed']);
+  }, 30_000);
+
+  it('dates items the way Perkeep orders them', async () => {
+    const client = await PerkeepClient.discover(authorized);
+    const type = `test:${crypto.randomUUID()}`;
+    const names = new Map<string, string>();
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    const upload = async (modtime?: string) => {
+      const form = new FormData();
+      if (modtime) form.append('modtime', modtime);
+      form.append('ui-upload-file-helper-form', new Blob([crypto.randomUUID()]), 'note.txt');
+      const response = await authorized(client.config.uploadHelper, { method: 'POST', body: form });
+      return ((await response.json()) as { got: { fileref: string }[] }).got[0]!.fileref;
+    };
+    const record = async (name: string, attrs: Record<string, string>) => {
+      const permanode = await client.createPermanode();
+      names.set(permanode, name);
+      for (const [attr, value] of Object.entries({ camliNodeType: type, ...attrs })) {
+        await client.claim(permanode, 'set-attribute', attr, value);
+      }
+      await pause();
+      return permanode;
+    };
+
+    const content = await record('content claim', { camliContent: await upload() });
+    await record('modtime only', {});
+    await record('file modtime', { camliContent: await upload('2019-03-01T00:00:00Z') });
+    await record('startDate', { startDate: '2018-03-01T00:00:00Z' });
+    await record('date only is ignored', { startDate: '2017-03-01' });
+    await record('file time before datePublished', {
+      datePublished: '2021-03-01T00:00:00+13:00',
+      camliContent: await upload('2016-03-01T00:00:00Z'),
+    });
+    await record('datePublished', { datePublished: '2020-03-01T00:00:00Z', camliContent: await upload() });
+    // Perkeep should date this by its content claim. v0.12 takes the modtime.
+    await client.claim(content, 'add-attribute', 'tag', 'later-tag');
+
+    const page = await client.query({
+      constraint: { permanode: { attr: 'camliNodeType', value: type } },
+      sort: '-created',
+      describe: { rules: [{ attrs: ['camliContent'] }] },
+    });
+    const items = page.refs.map((ref) => toItem(ref, page.meta)!);
+    expect(items.map((item) => names.get(item.ref))).toEqual([
+      'content claim',
+      'date only is ignored',
+      'modtime only',
+      'datePublished',
+      'file modtime',
+      'startDate',
+      'file time before datePublished',
+    ]);
+    const dates = items.map((item) => Date.parse(item.date!));
+    expect(dates).toEqual([...dates].sort((a, b) => b - a));
   }, 30_000);
 });
