@@ -1,6 +1,6 @@
 /**
- * New notes, links and photos: a "New" button and dialog, and on a phone a bar
- * at the bottom. Both edit one draft, which stays until it is saved.
+ * New notes, links and photos: a "New" button and dialog, and on a phone also a
+ * bar at the bottom. Both edit one draft, which stays until it is saved.
  */
 import { LitElement, css, html, nothing } from 'lit';
 
@@ -82,8 +82,11 @@ class Compose extends LitElement {
 
   private choose(event: Event) {
     const input = event.target as HTMLInputElement;
-    const added = [...(input.files ?? [])]
-      .filter((file) => file.type.startsWith('image/'))
+    const images = [...(input.files ?? [])].filter((file) => file.type.startsWith('image/'));
+    const empty = images.filter((file) => !file.size).map((file) => file.name);
+    this.error = empty.length ? `Not added, because the file is empty: ${empty.join(', ')}.` : '';
+    const added = images
+      .filter((file) => file.size)
       .map((file) => ({ file, preview: URL.createObjectURL(file), progress: fresh() }));
     this.photos = [...this.photos, ...added];
     // The same file can be chosen again after it is removed.
@@ -346,9 +349,6 @@ class Compose extends LitElement {
       display: none;
     }
     @media (max-width: 599px) {
-      .new {
-        display: none;
-      }
       .bar {
         display: block;
         position: fixed;
