@@ -3,9 +3,9 @@ import '../handlers/host';
 import { LitElement, css, html, nothing } from 'lit';
 
 import { createApi } from '../handlers/api';
-import { registry } from '../handlers/builtin';
 import type { HandlerApi, Item } from '../handlers/contract';
 import { card, cardStyles, opens, tile, titleOf } from '../handlers/parts';
+import type { Registry } from '../handlers/registry';
 import { type Entry, groupDays } from '../model/days';
 import { toItem } from '../model/item';
 import { printRoute, type Search } from '../model/route';
@@ -19,14 +19,10 @@ const QUERY: SearchQuery = {
   describe: { rules: [{ attrs: ['camliContent', 'camliMember'] }] },
 };
 
-const isPhoto = (item: Item) => {
-  const handler = registry.pick(item);
-  return !!handler?.builtin && handler.manifest.id === 'photo';
-};
-
 class Feed extends LitElement {
   static properties = {
     client: { attribute: false },
+    registry: { attribute: false },
     search: { attribute: false },
     items: { state: true },
     next: { state: true },
@@ -35,6 +31,7 @@ class Feed extends LitElement {
   };
 
   declare client: PerkeepClient;
+  declare registry: Registry;
   declare search: Search;
   declare private items: Item[];
   declare private next?: string;
@@ -71,6 +68,24 @@ class Feed extends LitElement {
     super.disconnectedCallback();
   }
 
+  private readonly isPhoto = (item: Item) => {
+    const handler = this.registry.pick(item);
+    return !!handler?.builtin && handler.manifest.id === 'photo';
+  };
+
+  /**
+   * Shows a record again after a write. It keeps its place and its day until
+   * the feed is loaded again, though a write can change the date Perkeep sorts by.
+   */
+  async refresh(ref: string): Promise<void> {
+    const meta = await this.client.describe(ref, { rules: QUERY.describe!.rules });
+    Object.assign(this.meta, meta);
+    this.items = this.items.map((item) => {
+      const fresh = item.ref === ref ? toItem(ref, meta) : undefined;
+      return fresh ? Object.freeze({ ...fresh, date: item.date }) : item;
+    });
+  }
+
   protected willUpdate(changed: Map<string, unknown>) {
     if (changed.has('client')) this.api = createApi(this.client, (ref) => toItem(ref, this.meta));
     if (!changed.has('search')) return;
@@ -88,7 +103,7 @@ class Feed extends LitElement {
   protected updated(changed: Map<string, unknown>) {
     // The photo viewer moves through these.
     if (changed.has('items')) {
-      this.dispatchEvent(new CustomEvent('pk-photos', { detail: this.items.filter(isPhoto) }));
+      this.dispatchEvent(new CustomEvent('pk-photos', { detail: this.items.filter(this.isPhoto) }));
     }
     // Observing again reports a button that is still in view after a page.
     this.observer?.disconnect();
@@ -148,7 +163,7 @@ class Feed extends LitElement {
     if (entry.photos) return this.photos(entry.items);
     return html`<pk-handler
       .api=${this.api}
-      .handler=${registry.pick(entry.item)}
+      .handler=${this.registry.pick(entry.item)}
       .item=${entry.item}
     ></pk-handler>`;
   }
@@ -168,7 +183,7 @@ class Feed extends LitElement {
   }
 
   render() {
-    const days = groupDays(this.items, isPhoto, new Date());
+    const days = groupDays(this.items, this.isPhoto, new Date());
     return html`${days.map(
       (day) => html`<section>
         <h2>${day.label}</h2>
@@ -235,3 +250,5 @@ class Feed extends LitElement {
 }
 
 customElements.define('pk-feed', Feed);
+
+export type { Feed };

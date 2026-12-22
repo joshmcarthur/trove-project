@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { toItem } from '../src/model/item';
 import { PerkeepClient, blobRef } from '../src/perkeep/client';
+import { applySet, undoSet } from '../src/perkeep/write';
 
 const CONFIG = {
   blobRoot: '/bs/',
@@ -34,6 +35,13 @@ describe('PerkeepClient', () => {
       const { fetch } = fake({ ...CONFIG, blobRoot });
       await expect(PerkeepClient.discover(fetch)).rejects.toThrow('origin-relative');
     }
+  });
+
+  it('never sends the empty value that would delete every value', async () => {
+    const { fetch, sent } = fake(CONFIG);
+    const client = await PerkeepClient.discover(fetch);
+    await expect(client.claim('sha224-p', 'del-attribute', 'tag', '')).rejects.toThrow('no value');
+    expect(sent).toHaveLength(1);
   });
 
   it('follows continue tokens to the last page', async () => {
@@ -96,6 +104,21 @@ describe.skipIf(!origin || !password)('PerkeepClient with a real Perkeep', () =>
     expect(then[first]?.permanode?.attr.title).toEqual(['one']);
     const titles = (await client.claims(first)).filter((claim) => claim.attr === 'title');
     expect(titles.map((claim) => claim.value).sort()).toEqual(['one', 'renamed']);
+  }, 30_000);
+
+  it('writes an action over a claim from a fast clock, then undoes it', async () => {
+    const client = await PerkeepClient.discover(authorized);
+    const permanode = await client.createPermanode();
+    const ahead = new Date(Date.now() + 3_600_000);
+    await client.claim(permanode, 'set-attribute', 'lastWatered', '2026-01-01', ahead);
+    const attrs = async () => (await client.describe(permanode))[permanode]?.permanode?.attr;
+
+    const changes = await applySet(client, permanode, { lastWatered: '2026-02-02', state: 'wet' });
+    expect(await attrs()).toEqual({ lastWatered: ['2026-02-02'], state: ['wet'] });
+    await undoSet(client, permanode, changes);
+    expect(await attrs()).toEqual({ lastWatered: ['2026-01-01'] });
+    await expect(undoSet(client, permanode, changes)).rejects.toThrow('changed since');
+    expect((await client.claims(permanode)).map((claim) => claim.type)).toHaveLength(5);
   }, 30_000);
 
   it('dates items the way Perkeep orders them', async () => {

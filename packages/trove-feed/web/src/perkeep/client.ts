@@ -166,14 +166,28 @@ export class PerkeepClient {
     return this.signAndUpload({ camliType: 'permanode', random: crypto.randomUUID() });
   }
 
-  claim(permanode: string, type: ClaimType, attribute: string, value: string): Promise<string> {
+  /**
+   * A del-attribute with no value removes every value. Perkeep reads an empty
+   * value the same way, so that is refused: it must be asked for by leaving
+   * the value out.
+   */
+  async claim(
+    permanode: string,
+    type: ClaimType,
+    attribute: string,
+    value?: string,
+    date = new Date(),
+  ): Promise<string> {
+    if (type === 'del-attribute' ? value === '' : value === undefined) {
+      throw new PerkeepError('claim', `${type} ${attribute} has no value`);
+    }
     return this.signAndUpload({
       camliType: 'claim',
-      claimDate: new Date().toISOString(),
+      claimDate: date.toISOString(),
       permaNode: permanode,
       claimType: type,
       attribute,
-      value,
+      ...(value === undefined ? {} : { value }),
     });
   }
 }

@@ -1,18 +1,33 @@
 import './declared';
 import './elements';
+import '../views/actions';
 
+import { type Actions, writeEvent } from '../views/actions';
 import type { Context, HandlerApi, HandlerElement, Item } from './contract';
 import type { Handler } from './registry';
 
 /**
  * `<pk-handler>` shows one item. It shows the declared or generic card at once,
- * and swaps in the handler's element only when that element renders.
+ * and swaps in the handler's element only when that element renders. Under a
+ * card it draws the handler's actions.
  */
 class Host extends HTMLElement {
   private props: { handler?: Handler; item?: Item; api?: HandlerApi; context: Context } = { context: 'card' };
   private card?: HandlerElement;
   private element?: HandlerElement;
+  private actions?: Actions;
   private queued = false;
+
+  constructor() {
+    super();
+    // An element's pk-set is for this host's item, and goes no further.
+    this.addEventListener('pk-set', (event) => {
+      event.stopPropagation();
+      const { item, api } = this.props;
+      if (!item || api?.readOnly) return;
+      this.dispatchEvent(writeEvent({ ref: item.ref, set: event.detail?.set, label: event.detail?.label }));
+    });
+  }
 
   set handler(handler: Handler | undefined) {
     this.change('handler', handler);
@@ -49,6 +64,7 @@ class Host extends HTMLElement {
     if (!item || !api) return;
     if (this.card) {
       this.card.item = item;
+      if (this.actions) this.actions.item = item;
       if (!this.element) return;
       try {
         this.element.item = item;
@@ -63,6 +79,14 @@ class Host extends HTMLElement {
     this.card = card;
     this.element = undefined;
     this.replaceChildren(card);
+    // The detail view draws its own, under the preview.
+    this.actions = undefined;
+    if (context === 'card' && handler?.manifest.actions) {
+      this.actions = document.createElement('pk-actions') as Actions;
+      this.actions.className = 'under';
+      Object.assign(this.actions, { api, item, manifest: handler.manifest });
+      this.append(this.actions);
+    }
     if (handler?.manifest.elements?.[context]) {
       this.upgrade(card, handler).catch((error) => this.fail(error));
     }
@@ -84,7 +108,7 @@ class Host extends HTMLElement {
     const report = (event: ErrorEvent) => (thrown = event.error ?? event.message);
     window.addEventListener('error', report);
     this.element = element;
-    this.append(element);
+    card.after(element);
     window.removeEventListener('error', report);
     if (thrown !== undefined) throw thrown;
     await element.updateComplete;
@@ -97,7 +121,7 @@ class Host extends HTMLElement {
     console.warn(`handler ${this.props.handler?.manifest.id} failed`, error);
     this.element?.remove();
     this.element = undefined;
-    if (this.card && !this.card.isConnected) this.append(this.card);
+    if (this.card && !this.card.isConnected) this.prepend(this.card);
   }
 }
 

@@ -1,5 +1,6 @@
 /** One record: its preview and fields, and beside them its history, claims and blobs. */
 import '../handlers/host';
+import './actions';
 import './preview';
 import './record-tabs';
 import './viewer';
@@ -7,12 +8,13 @@ import './viewer';
 import { LitElement, css, html, nothing } from 'lit';
 
 import { createApi } from '../handlers/api';
-import { registry } from '../handlers/builtin';
 import type { ClaimRecord, HandlerApi, Item } from '../handlers/contract';
 import { cardStyles, hidden, safeHref, titleOf } from '../handlers/parts';
+import type { Registry } from '../handlers/registry';
 import { dateTime, formatDate } from '../model/days';
 import { toItem } from '../model/item';
 import type { PerkeepClient } from '../perkeep/client';
+import type { Meta } from '../perkeep/types';
 import type { Viewer } from './viewer';
 
 const RULES = [{ attrs: ['camliContent', 'camliMember'] }];
@@ -20,6 +22,7 @@ const RULES = [{ attrs: ['camliContent', 'camliMember'] }];
 class Detail extends LitElement {
   static properties = {
     client: { attribute: false },
+    registry: { attribute: false },
     record: { attribute: false },
     photos: { attribute: false },
     back: { attribute: false },
@@ -30,6 +33,7 @@ class Detail extends LitElement {
   };
 
   declare client: PerkeepClient;
+  declare registry: Registry;
   declare record: string;
   declare photos: Item[];
   /** The feed address the record was opened from. */
@@ -44,11 +48,16 @@ class Detail extends LitElement {
   /** The file of the record as it is now, for the Blobs tab. */
   private content?: string;
   private loads = 0;
-  /** The viewer keeps this while the next record loads. */
+  // One for each view, so a reload updates a handler's element in place.
   private files?: HandlerApi;
+  private past?: HandlerApi;
+  private meta: Meta = {};
 
   protected willUpdate(changed: Map<string, unknown>) {
-    if (changed.has('client')) this.files = createApi(this.client, () => undefined);
+    if (changed.has('client')) {
+      this.files = createApi(this.client, (ref) => toItem(ref, this.meta));
+      this.past = { ...this.files, readOnly: true };
+    }
     if (changed.has('record')) {
       this.at = undefined;
       this.shown = undefined;
@@ -65,6 +74,11 @@ class Detail extends LitElement {
     }
   }
 
+  /** Reads the record again after a write. */
+  refresh(ref: string): void {
+    if (ref === this.record) void this.load();
+  }
+
   private async load(): Promise<void> {
     const { client, record, at } = this;
     const load = ++this.loads;
@@ -75,11 +89,11 @@ class Detail extends LitElement {
         this.files!.claims(record),
       ]);
       if (load !== this.loads) return;
-      const api = createApi(client, (ref) => toItem(ref, meta));
+      this.meta = meta;
       const item = toItem(record, meta);
       if (!at) this.content = item?.attrs.camliContent?.[0];
       this.claims = claims;
-      this.shown = { item, api: { ...api, readOnly: !!at }, found: !!meta[record] };
+      this.shown = { item, api: at ? this.past! : this.files!, found: !!meta[record] };
     } catch (error) {
       if (load === this.loads) this.error = error instanceof Error ? error.message : String(error);
     }
@@ -110,7 +124,7 @@ class Detail extends LitElement {
 
   /** A handler's own detail element takes the place of the preview. */
   private preview(item: Item, api: HandlerApi) {
-    const handler = registry.pick(item);
+    const handler = this.registry.pick(item);
     return handler?.manifest.elements?.detail
       ? html`<pk-handler .api=${api} .handler=${handler} .context=${'detail'} .item=${item}></pk-handler>`
       : html`<pk-preview .api=${api} .item=${item} @pk-view=${this.view}></pk-preview>`;
@@ -144,7 +158,9 @@ class Detail extends LitElement {
         ${item
           ? html`<h2 tabindex="-1">${titleOf(item)}</h2>
               ${item.date && !this.at ? html`<p class="kind">${formatDate(item.date)}</p>` : nothing}
-              ${this.preview(item, api)} ${this.fields(item)} ${this.original(item, api)}`
+              ${this.preview(item, api)}
+              <pk-actions .api=${api} .item=${item} .manifest=${this.registry.pick(item)?.manifest}></pk-actions>
+              ${this.fields(item)} ${this.original(item, api)}`
           : nothing}
       </article>
       <pk-record-tabs
@@ -224,3 +240,5 @@ class Detail extends LitElement {
 }
 
 customElements.define('pk-detail', Detail);
+
+export type { Detail };

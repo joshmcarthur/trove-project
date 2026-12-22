@@ -1,3 +1,4 @@
+import { setError } from '../model/changes';
 import type { Action, Field, Item, Manifest, Match } from './contract';
 
 /** A manifest and where it came from. */
@@ -65,24 +66,13 @@ function readMatch(value: unknown): Match {
   return key === 'attr' ? { attr: wanted } : { camliNodeType: wanted };
 }
 
-const VARIABLES = ['$today', '$now'];
-
 function readAction(value: unknown, warnings: string[]): Action {
   const action = object(value, 'action');
   if ('add' in action || 'remove' in action) throw new Refused('add and remove are reserved');
   warnUnknown(action, ['label', 'set'], 'action', warnings);
-  const entries = Object.entries(object(action.set, 'action.set'));
-  if (!entries.length) throw new Refused('action.set is empty');
-  for (const [attr, wanted] of entries) {
-    if (attr === 'tag' || attr.startsWith('camli') || attr.startsWith('trove-')) {
-      throw new Refused(`an action may not set ${attr}`);
-    }
-    const string = text(wanted, `action.set.${attr}`);
-    if (string.startsWith('$') && !VARIABLES.includes(string)) {
-      throw new Refused(`unknown variable ${string}`);
-    }
-  }
-  return { label: text(action.label, 'action.label'), set: Object.fromEntries(entries) as Action['set'] };
+  const error = setError(action.set);
+  if (error) throw new Refused(`action.set: ${error}`);
+  return { label: text(action.label, 'action.label'), set: { ...(action.set as Action['set']) } };
 }
 
 /** Code must come from the handler's folder, so never from a blob or another origin. */

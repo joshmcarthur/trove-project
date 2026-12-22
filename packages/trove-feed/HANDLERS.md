@@ -1,15 +1,43 @@
-# Feed handlers, api 1 (draft)
+# Feed handlers, api 1
 
 A handler says how the feed shows one kind of record. It is a JSON manifest,
 plus an optional ES module that defines custom elements.
+[`examples/handlers`](examples/handlers) has a manifest-only recipe and a plant
+with a detail element.
 
-This is a **draft**: it can change until an external module has run against it.
-External handlers cannot be installed yet, and actions are not yet shown or
-applied. Only what is on this page is public. App modules, element names,
-classes, other CSS variables and Perkeep's JSON are not.
+Only what is on this page is public. App modules, element names, classes, other
+CSS variables and Perkeep's JSON are not.
 
 A handler is trusted code. It can read and change the whole archive. Code is
-never loaded from a blob.
+never loaded from a blob. **The handler files load without a sign-in, so put
+nothing private in them.**
+
+## Install
+
+Put the files in a folder and name it in `TROVE_FEED_HANDLERS` for the server
+that runs `trove-feed`. In the Compose stack, run from the repository root:
+
+```bash
+TROVE_FEED_HANDLERS_DIR=/path/to/handlers docker compose -f deploy/perkeep/compose.yaml -f deploy/perkeep/compose.handlers.yaml up -d
+```
+
+A package can ship handlers too. It names an importable package, whose files are
+the manifests and modules, in the `trove.feed.handlers` entry point group:
+
+```toml
+[project.entry-points."trove.feed.handlers"]
+recipes = "trove_recipes.handlers"
+```
+
+It does not import `trove-feed`. Restart the server after a change in either
+place: the files are read once, at start.
+
+Only `.js`, `.json`, `.css`, `.svg`, `.png` and `.woff2` files of at most 2 MiB
+are served, and no dot files. Every `.json` file with an `api` key is a
+manifest. A bad file is left out and named in the server log or the browser
+console.
+
+To write a handler, use the [web app's dev server](web/README.md).
 
 ## Manifest
 
@@ -40,6 +68,10 @@ never loaded from a blob.
   `$now` is UTC RFC 3339, and other `$` values are refused. An action may not set
   `camli*`, `trove-*`, `tag`, or an attribute that has several values. The action
   keys `add` and `remove` are reserved.
+- The app draws the actions as buttons, under a card and in the detail view, for
+  its own cards and for custom elements. They are hidden in a past view. Each
+  write shows what was saved, with Undo. Undo writes the old values back, and
+  stops if a value has changed since. The history keeps both writes.
 - `module` is a relative `.js` path inside the handler's folder: no `:`, leading
   `/`, `\`, `..`, `%`, `?`, `#`, spaces or control characters.
 - `elements` are custom element tags. Each has a hyphen, does not start `pk-`,
@@ -84,8 +116,9 @@ by sending `pk-open`.
 Events, both of which must bubble and be composed:
 
 - `pk-open` with `{ref}`.
-- `pk-set` with `{set, label}`. It applies to the element's own item, and is
-  ignored in a past view.
+- `pk-set` with `{set, label}`. `set` follows the rules of an action. It
+  applies to the element's own item, and is ignored in a past view. The app
+  writes it, and then sets `item` again.
 
 Modules are self-contained: a bare import does not resolve.
 
