@@ -48,6 +48,10 @@ export function formatDate(value: string): string {
   return date ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : value;
 }
 
+export function dateTime(value: string): string {
+  return new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'medium' });
+}
+
 /** Whole local days before `now`, in words. */
 export function ago(value: string, now: Date): string {
   const date = parse(value);

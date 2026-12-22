@@ -2,10 +2,7 @@ import { LitElement, html, nothing } from 'lit';
 
 import { ago, formatDate } from '../model/days';
 import type { Context, Field, HandlerApi, Item, Manifest } from './contract';
-import { card, cardStyles, download, safeHref, titleOf } from './parts';
-
-/** Attributes the generic card leaves out: Perkeep's own, ours, and the title. */
-const hidden = (attr: string) => attr === 'title' || attr.startsWith('camli') || attr.startsWith('trove-');
+import { card, cardStyles, download, hidden, safeHref, titleOf } from './parts';
 
 /** The card and tile that a manifest declares. With no manifest, the generic card. */
 class Declared extends LitElement {
@@ -58,6 +55,7 @@ class Declared extends LitElement {
         <dl>${fields.map((field) => this.field(field))}</dl>
         ${download(this.api, item)}`,
       manifest?.card ? '' : 'generic',
+      this.context === 'card' ? item : undefined,
     );
   }
 }

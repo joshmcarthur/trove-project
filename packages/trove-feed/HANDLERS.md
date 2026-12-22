@@ -76,6 +76,11 @@ The app sets three properties before it connects an element:
 
   A call rejects when its request fails. New members can appear in api 1.
 
+In the detail view, the `detail` element replaces only the preview. The app
+still shows the title, the fields, the download link and the history. The app
+adds its Open button to its own cards only, so a `card` element opens its record
+by sending `pk-open`.
+
 Events, both of which must bubble and be composed:
 
 - `pk-open` with `{ref}`.

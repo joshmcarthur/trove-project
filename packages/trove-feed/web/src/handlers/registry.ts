@@ -145,7 +145,7 @@ export function readManifest(raw: unknown, { builtin = false } = {}): Read {
 }
 
 /** The mime type a handler matches, lower-case and without parameters. */
-function mimeOf(item: Item): string | undefined {
+export function mimeOf(item: Item): string | undefined {
   const mime = item.file?.mime?.split(';')[0]?.trim().toLowerCase();
   if (mime) return mime;
   return item.file?.name && /\.(txt|md)$/i.test(item.file.name) ? 'text/plain' : undefined;
