@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/joshmcarthur/trove-project/compare/v1.2.0...v1.3.0) (2026-12-22)
+
+
+### Features
+
+* Add trove-http and serve MCP from it ([#387](https://github.com/joshmcarthur/trove-project/issues/387)) ([02b7661](https://github.com/joshmcarthur/trove-project/commit/02b7661e329042a3273c7e1b6bfa456ab6545046))
+
 ## [1.2.0](https://github.com/joshmcarthur/trove-project/compare/v1.1.0...v1.2.0) (2026-12-04)
 
 
