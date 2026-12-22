@@ -53,7 +53,17 @@ const mime = (match: object) => file({ mimeType: match });
 
 const CHIPS: Record<Exclude<Chip, 'all'>, Constraint> = {
   photos: mime({ hasPrefix: 'image/' }),
-  notes: or(and(mime({ hasPrefix: 'text/plain' }), not(has('url'))), has('content')),
+  notes: or(
+    and(
+      or(
+        mime({ hasPrefix: 'text/plain' }),
+        // A note that starts with a tag. See mimeOf.
+        file({ mimeType: { hasPrefix: 'text/html' }, fileName: { hasSuffix: '.txt' } }),
+      ),
+      not(has('url')),
+    ),
+    has('content'),
+  ),
   links: and(has('url'), not(mime({ hasPrefix: 'image/' }))),
   documents: mime({ equals: 'application/pdf' }),
   media: or(mime({ hasPrefix: 'video/' }), mime({ hasPrefix: 'audio/' })),

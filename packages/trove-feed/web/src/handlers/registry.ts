@@ -137,8 +137,9 @@ export function readManifest(raw: unknown, { builtin = false } = {}): Read {
 /** The mime type a handler matches, lower-case and without parameters. */
 export function mimeOf(item: Item): string | undefined {
   const mime = item.file?.mime?.split(';')[0]?.trim().toLowerCase();
-  if (mime) return mime;
-  return item.file?.name && /\.(txt|md)$/i.test(item.file.name) ? 'text/plain' : undefined;
+  // Perkeep reads the type from the first bytes, so a note that starts with a tag is "HTML".
+  const text = /\.(txt|md)$/i.test(item.file?.name ?? '') && (!mime || mime === 'text/html');
+  return text ? 'text/plain' : mime;
 }
 
 function matches(match: Match, item: Item): boolean {
