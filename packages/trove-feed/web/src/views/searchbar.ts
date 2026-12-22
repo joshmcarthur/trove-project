@@ -116,8 +116,8 @@ class Chips extends LitElement {
       display: flex;
       gap: 8px;
       overflow-x: auto;
-      /* Room for the focus ring, which the scrolling row would clip. */
-      padding: 3px;
+      /* Room for the focus ring and tap area, which the scrolling row would clip. */
+      padding: 4px 3px;
     }
     @media (min-width: 600px) {
       nav {
@@ -125,16 +125,24 @@ class Chips extends LitElement {
       }
     }
     a {
+      box-sizing: border-box;
+      position: relative;
       display: inline-flex;
       flex: none;
       align-items: center;
-      min-height: 44px;
+      min-height: 36px;
       padding: 0 12px;
       border: 1px solid #ccc;
-      border-radius: 22px;
+      border-radius: 18px;
       background: var(--pk-surface);
       color: var(--pk-text);
       text-decoration: none;
+    }
+    /* The chip looks 36px high and takes taps over 44px. */
+    a::after {
+      content: '';
+      position: absolute;
+      inset: -5px 0;
     }
     a[aria-current='true'] {
       border-color: var(--pk-header-bg);
