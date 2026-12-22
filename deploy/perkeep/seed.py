@@ -1,8 +1,8 @@
-"""Seed a throwaway Perkeep with fake records for web/ development.
+"""Seed a throwaway Perkeep with fake records for development.
 
 Never point this at a real archive: it writes about 70 records.
 
-    PERKEEP_PASSWORD=... uv run --all-extras python packages/trove-feed/web/dev/seed.py
+    PERKEEP_PASSWORD=... uv run --all-extras python deploy/perkeep/seed.py
 """
 
 import io

@@ -30,7 +30,7 @@ docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec perkeep cat /var
 Seed it with fake records:
 
 ```bash
-PERKEEP_PASSWORD=$(docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec -T perkeep cat /var/lib/perkeep/.config/perkeep/owner-password) uv run --all-extras python packages/trove-feed/web/dev/seed.py
+PERKEEP_PASSWORD=$(docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec -T perkeep cat /var/lib/perkeep/.config/perkeep/owner-password) uv run --all-extras python deploy/perkeep/seed.py
 ```
 
 ## Test
