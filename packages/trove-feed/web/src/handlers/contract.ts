@@ -1,0 +1,89 @@
+/** The handler contract, api 1. HANDLERS.md is its public description. */
+
+export type Match = { camliNodeType: string } | { mime: string } | { attr: string };
+
+export interface Field {
+  attr: string;
+  label?: string;
+  /** Any other value shows as text. */
+  as?: string;
+}
+
+export interface Action {
+  label: string;
+  set: Record<string, string>;
+}
+
+export interface Manifest {
+  api: 1;
+  id: string;
+  match: Match;
+  card?: { title?: string; fields?: Field[] };
+  tile?: { title?: string; badge?: string };
+  actions?: Action[];
+  module?: string;
+  elements?: { card?: string; detail?: string };
+}
+
+export interface ItemFile {
+  readonly ref: string;
+  readonly name?: string;
+  readonly size: number;
+  readonly mime?: string;
+  readonly width?: number;
+  readonly height?: number;
+}
+
+export interface Item {
+  readonly ref: string;
+  readonly type?: string;
+  readonly title?: string;
+  readonly date?: string;
+  readonly attrs: Readonly<Record<string, readonly string[]>>;
+  readonly file?: ItemFile;
+}
+
+export interface ClaimRecord {
+  date: string;
+  type: string;
+  attr?: string;
+  value?: string;
+}
+
+export interface HandlerApi {
+  readonly readOnly: boolean;
+  /** Empty when the item has no image file. */
+  thumbnailUrl(item: Item, px: number): string;
+  /** Empty when the item has no file. */
+  fileUrl(item: Item): string;
+  readText(item: Item, options?: { maxBytes?: number }): Promise<{ text: string; truncated: boolean }>;
+  plainText(html: string): string;
+  lookup(ref: string): Item | undefined;
+  /** Oldest first. */
+  claims(ref: string): Promise<ClaimRecord[]>;
+}
+
+export type Context = 'card' | 'detail';
+
+export interface HandlerElement extends HTMLElement {
+  api: HandlerApi;
+  context: Context;
+  item: Item;
+  readonly updateComplete?: Promise<unknown>;
+}
+
+export interface PkOpenDetail {
+  ref: string;
+}
+
+export interface PkSetDetail {
+  set: Record<string, string>;
+  label: string;
+}
+
+declare global {
+  interface HTMLElementEventMap {
+    'pk-open': CustomEvent<PkOpenDetail>;
+    'pk-set': CustomEvent<PkSetDetail>;
+  }
+}

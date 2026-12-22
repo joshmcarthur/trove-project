@@ -118,6 +118,13 @@ export class PerkeepClient {
     return ((await response.json()) as { claims: Claim[] | null }).claims ?? [];
   }
 
+  /** A file's bytes, or only the first `length` of them. */
+  async bytes(url: string, length?: number): Promise<Uint8Array> {
+    const init = length ? { headers: { Range: `bytes=0-${length - 1}` } } : undefined;
+    const response = await this.request('download', url, init);
+    return new Uint8Array(await response.arrayBuffer()).subarray(0, length);
+  }
+
   async uploadBlob(text: string): Promise<string> {
     const bytes = utf8ToBytes(text);
     const ref = blobRef(bytes);
