@@ -24,6 +24,7 @@
 		E31C851DED7600BCC02DD741 /* URLCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71069BC7E495A92E3C9A0C6 /* URLCapture.swift */; };
 		ECF9E9872BC0ABA38FD30244 /* PerkeepView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A28C48E945A1403D0CE092FF /* PerkeepView.swift */; };
 		F65F23DE19D358F5A5A2E1A2 /* TroveApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38C3BA592C3314328698738F /* TroveApp.swift */; };
+		A55E7C0000000000000000B1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A55E7C0000000000000000F1 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,17 +71,19 @@
 		B0AE29012B20C49E541FFC9E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		C6DB87A57F377B55224051D6 /* ShareRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareRootView.swift; sourceTree = "<group>"; };
 		C73FC78820C79A4FAC33F035 /* PerkeepClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerkeepClientTests.swift; sourceTree = "<group>"; };
-		D5A0CB08ED5D36E50A6FA4D8 /* Trove.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Trove.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D5A0CB08ED5D36E50A6FA4D8 /* Trove.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Trove.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D645EB2345D8F208529EB297 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		EE4F81E47473972359DEE5CA /* Share.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EE4F81E47473972359DEE5CA /* Share.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		EE5F2783DFC47D3C0AF0C54D /* PerkeepSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerkeepSettings.swift; sourceTree = "<group>"; };
 		F71069BC7E495A92E3C9A0C6 /* URLCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLCapture.swift; sourceTree = "<group>"; };
+		A55E7C0000000000000000F1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
 		208742EAC5832F6505162553 /* Trove */ = {
 			isa = PBXGroup;
 			children = (
+				A55E7C0000000000000000F1 /* Assets.xcassets */,
 				290E383911C615E7F4AF7E87 /* CaptureToTroveIntent.swift */,
 				3C7827DCFFA079BDA902FFD5 /* Info.plist */,
 				A28C48E945A1403D0CE092FF /* PerkeepView.swift */,
@@ -149,6 +152,7 @@
 			buildConfigurationList = 85F82882283F2C3018AB9C61 /* Build configuration list for PBXNativeTarget "Trove" */;
 			buildPhases = (
 				6E1E24B98DFEEB3956C11E27 /* Sources */,
+				A55E7C0000000000000000E1 /* Resources */,
 				4CA518456351893B82E06CEC /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -206,8 +210,6 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
-				TargetAttributes = {
-				};
 			};
 			buildConfigurationList = 1692A3DE44C4E62183432E2E /* Build configuration list for PBXProject "Trove" */;
 			developmentRegion = en;
@@ -229,6 +231,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A55E7C0000000000000000E1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A55E7C0000000000000000B1 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		03F246F6F5AC333CFAEDC487 /* Sources */ = {
@@ -451,6 +464,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Trove/Trove.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = T86Z8SF4GG;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Trove/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -470,6 +484,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Trove/Trove.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = T86Z8SF4GG;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Trove/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -487,6 +502,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				DEVELOPMENT_TEAM = T86Z8SF4GG;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Share/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -505,6 +521,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				DEVELOPMENT_TEAM = T86Z8SF4GG;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Share/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
