@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { textCapture } from '../src/model/capture';
 import { type Records, RecordStore } from '../src/model/store';
 import type { PerkeepClient } from '../src/perkeep/client';
 import type { Meta } from '../src/perkeep/types';
@@ -24,6 +25,11 @@ function setup(records: Record<string, Record<string, string[]>>) {
     describe: (ref: string) => answer([ref]),
     query: async () => ({ refs: Object.keys(records), meta: await answer(Object.keys(records)) }),
     claims: async () => [],
+    uploadFile: async () => 'file',
+    createPermanode: async () => {
+      records.made = {};
+      return 'made';
+    },
     claim: async (ref: string, type: string, attr: string, value?: string) => {
       if (attr === 'refused') throw new Error('refused');
       written.push(`${attr}=${value}`);
@@ -32,10 +38,16 @@ function setup(records: Record<string, Record<string, string[]>>) {
     },
   };
   const pushed: Records[] = [];
-  const store = new RecordStore(client as unknown as PerkeepClient, (next) => pushed.push(next));
+  const wrote: string[] = [];
+  const store = new RecordStore(
+    client as unknown as PerkeepClient,
+    (next) => pushed.push(next),
+    (ref) => wrote.push(ref),
+  );
   return {
     store,
     pushed,
+    wrote,
     written,
     client,
     breakReads: () => (broken = true),
@@ -74,6 +86,17 @@ describe('RecordStore', () => {
     expect(store.records.get('a')).not.toBe(before.get('a'));
     expect(store.records.get('set')).not.toBe(before.get('set'));
     expect(before.get('a')?.title).toBe('a');
+  });
+
+  it('says which records were written, and not which a page loaded', async () => {
+    const { store, wrote } = setup({ a: {} });
+    await store.page({});
+    expect(wrote).toEqual([]);
+    await store.write('a', { title: 'new' });
+    const capture = textCapture('Bread', '', new Date())!;
+    expect(await store.capture(capture, { attrs: new Set() })).toBe('made');
+    expect(wrote).toEqual(['a', 'made']);
+    expect(store.records.get('made')?.attrs.camliContent).toEqual(['file']);
   });
 
   it('says a write was saved when only the read after it failed', async () => {

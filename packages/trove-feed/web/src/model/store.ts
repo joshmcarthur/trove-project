@@ -2,7 +2,8 @@
 import type { Item } from '../handlers/contract';
 import type { PerkeepClient } from '../perkeep/client';
 import type { Meta, SearchQuery } from '../perkeep/types';
-import { applySet, undoSet } from '../perkeep/write';
+import { type Progress, applySet, saveCapture, undoSet } from '../perkeep/write';
+import type { Capture } from './capture';
 import type { Change } from './changes';
 import { toItem } from './item';
 
@@ -31,6 +32,8 @@ export class RecordStore {
   constructor(
     private readonly client: PerkeepClient,
     private readonly changed: (records: Records) => void,
+    /** Says that a record was written, once it was read again. A page is not a write. */
+    private readonly wrote: (ref: string) => void,
   ) {}
 
   /** One page of a search. Its records are in `records` when this resolves. */
@@ -47,6 +50,19 @@ export class RecordStore {
     const meta = await this.client.describe(ref, { rules: RULES });
     this.merge(meta, asked);
     return !!meta[ref];
+  }
+
+  /** Whether a record is in a search. Perkeep does the matching. */
+  async matches(constraint: object, ref: string): Promise<boolean> {
+    const both = { logical: { op: 'and', a: constraint, b: { blobRefPrefix: ref } } };
+    return (await this.client.query({ constraint: both })).refs.includes(ref);
+  }
+
+  /** Saves a new record. It does not wait for other writes, since a photo can take long. */
+  async capture(capture: Capture, progress: Progress): Promise<string> {
+    const ref = await saveCapture(this.client, capture, progress);
+    await this.confirm(ref);
+    return ref;
   }
 
   write(ref: string, set: unknown): Promise<Saved> {
@@ -85,7 +101,9 @@ export class RecordStore {
   private async confirm(ref: string): Promise<boolean> {
     this.newest.set(ref, ++this.clock);
     try {
-      return await this.read(ref);
+      const found = await this.read(ref);
+      this.wrote(ref);
+      return found;
     } catch (error) {
       console.warn('could not read a record again', error);
       return false;

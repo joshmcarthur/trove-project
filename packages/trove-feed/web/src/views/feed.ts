@@ -21,6 +21,7 @@ class Feed extends LitElement {
     store: { attribute: false },
     api: { attribute: false },
     records: { attribute: false },
+    written: { attribute: false },
     registry: { attribute: false },
     search: { attribute: false },
     dates: { state: true },
@@ -32,6 +33,8 @@ class Feed extends LitElement {
   declare store: RecordStore;
   declare api: AppApi;
   declare records: Records;
+  /** The records just written. One that is not shown is added when the search has it. */
+  declare written: readonly string[];
   declare registry: Registry;
   declare search: Search;
   /**
@@ -82,32 +85,31 @@ class Feed extends LitElement {
   }
 
   /**
-   * Puts a new record in its place, when the search shown matches it. Perkeep
-   * does the matching. One older than every loaded record comes with its page.
+   * Puts a record in its place, when the search shown has it. One older than
+   * every loaded record comes with its page.
    */
-  async add(ref: string): Promise<'shown' | 'no-match'> {
+  private async add(ref: string): Promise<void> {
     const search = this.searches;
-    const page = await this.client.query({
-      constraint: { logical: { op: 'and', a: this.query.constraint, b: { blobRefPrefix: ref } } },
-      describe: { rules: QUERY.describe!.rules },
-    });
-    if (!page.refs.includes(ref)) return 'no-match';
-    // A newer search asks again, and finds it.
-    if (search !== this.searches) return 'shown';
-    Object.assign(this.meta, page.meta);
-    const item = toItem(ref, this.meta);
-    if (!item || this.items.some((other) => other.ref === ref)) return 'shown';
-    const time = (of: Item) => (of.date ? Date.parse(of.date) : -Infinity);
-    let at = this.items.findIndex((other) => time(other) <= time(item));
+    if (this.dates.has(ref) || !(await this.store.matches(this.query.constraint!, ref))) return;
+    const item = this.store.records.get(ref);
+    // A newer search finds it itself.
+    if (search !== this.searches || !item || this.dates.has(ref)) return;
+    const time = (date?: string) => (date ? Date.parse(date) : -Infinity);
+    const dates = [...this.dates];
+    let at = dates.findIndex(([, date]) => time(date) <= time(item.date));
     if (at < 0) {
-      if (this.next || this.loading) return 'shown';
-      at = this.items.length;
+      if (this.next || this.loading) return;
+      at = dates.length;
     }
-    this.items = this.items.toSpliced(at, 0, item);
-    return 'shown';
+    this.dates = new Map(dates.toSpliced(at, 0, [ref, item.date]));
   }
 
   protected willUpdate(changed: Map<string, unknown>) {
+    if (changed.has('written')) {
+      for (const ref of this.written) {
+        this.add(ref).catch((error) => console.warn('could not add a record to the feed', error));
+      }
+    }
     if (!changed.has('search')) return;
     const address = printRoute({ view: 'feed', ...this.search });
     if (address === this.shown) return;

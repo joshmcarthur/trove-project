@@ -11,14 +11,13 @@ import type { AppApi, Item, PkOpenDetail } from './handlers/contract';
 import { loadRegistry } from './handlers/load';
 import type { Registry } from './handlers/registry';
 import type { Change } from './model/changes';
-import { toItem } from './model/item';
 import { dayKey, formatDate } from './model/days';
 import { isBlobRef, parseRoute, printRoute, type FeedRoute, type Route } from './model/route';
+import { constraintFor } from './model/search';
 import { type Records, RecordStore, type Saved } from './model/store';
 import { PerkeepClient, PerkeepError } from './perkeep/client';
 import { WriteError } from './perkeep/write';
 import type { PkSavedDetail } from './views/compose';
-import type { Feed } from './views/feed';
 import type { Notice } from './views/toast';
 
 /** The focused element, through shadow roots. */
@@ -41,6 +40,7 @@ class App extends LitElement {
   static properties = {
     client: { state: true },
     records: { state: true },
+    written: { state: true },
     error: { state: true },
     route: { state: true },
     photos: { state: true },
@@ -51,6 +51,8 @@ class App extends LitElement {
   declare private client?: PerkeepClient;
   /** Every loaded record. The store replaces it, and the views draw from it. */
   declare private records: Records;
+  /** The records just written, for the lists that may now have them. */
+  declare private written: readonly string[];
   declare private notice?: Notice;
   declare private error?: unknown;
   declare private route: Route;
@@ -70,6 +72,7 @@ class App extends LitElement {
     this.route = parseRoute(location.hash);
     this.photos = [];
     this.records = new Map();
+    this.written = [];
     this.feed = this.route.view === 'feed' ? this.route : { view: 'feed', q: '', chip: 'all' };
   }
 
@@ -120,7 +123,11 @@ class App extends LitElement {
     try {
       // The feed is drawn once, with every handler, so nothing is swapped later.
       const [client, registry] = await Promise.all([PerkeepClient.discover(), loadRegistry(location.href)]);
-      const store = new RecordStore(client, (records) => (this.records = records));
+      const store = new RecordStore(
+        client,
+        (records) => (this.records = records),
+        (ref) => (this.written = [ref]),
+      );
       this.registry = registry;
       this.store = store;
       this.api = createApi(client, (ref) => store.records.get(ref), this.write);
@@ -130,9 +137,8 @@ class App extends LitElement {
     }
   }
 
-  /** Shows new records, and says where the ones not under today went. */
+  /** Says that new records were saved, and where the ones not under today went. */
   private async saved({ detail: { refs } }: CustomEvent<PkSavedDetail>) {
-    const feed = this.renderRoot.querySelector<Feed>('pk-feed')!;
     const today = dayKey(new Date());
     const links = new Map<string, string>();
     let hidden = 0;
@@ -140,15 +146,17 @@ class App extends LitElement {
     for (const ref of refs) {
       const href = printRoute({ view: 'item', ref });
       try {
-        const out = (await feed.add(ref)) === 'no-match';
-        const date = toItem(ref, await this.client!.describe(ref, { rules: [{ attrs: ['camliContent'] }] }))?.date;
+        const item = this.records.get(ref);
+        if (!item) throw new Error(`${ref} was not read again`);
+        const out = !(await this.store!.matches(constraintFor(this.feed), ref));
+        const { date } = item;
         const day = date && dayKey(new Date(date)) !== today ? formatDate(dayKey(new Date(date))) : '';
         if (out) hidden++;
         // One link for each day, to its first record.
         const label = day || (out ? 'Open' : '');
         if (label && !links.has(label)) links.set(label, href);
       } catch (error) {
-        console.warn('could not show a new record', error);
+        console.warn('could not say where a new record is', error);
         unknown = true;
       }
     }
@@ -263,6 +271,7 @@ class App extends LitElement {
             .store=${this.store}
             .api=${this.api}
             .records=${this.records}
+            .written=${this.written}
             .registry=${this.registry}
             .search=${this.feed}
             @pk-photos=${(event: CustomEvent<Item[]>) => (this.photos = event.detail)}
@@ -302,7 +311,7 @@ class App extends LitElement {
           .view=${this.route.view}
           @pk-search=${this.search}
         ></pk-search>
-        ${this.client ? html`<pk-compose .client=${this.client} @pk-saved=${this.saved}></pk-compose>` : nothing}
+        ${this.client ? html`<pk-compose .store=${this.store} @pk-saved=${this.saved}></pk-compose>` : nothing}
         ${this.route.view === 'feed'
           ? nothing
           : html`<a href=${printRoute(this.feed)}>Back to feed</a>`}

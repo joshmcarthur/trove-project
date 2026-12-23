@@ -5,8 +5,8 @@
 import { LitElement, css, html, nothing } from 'lit';
 
 import { photoCapture, textCapture } from '../model/capture';
-import type { PerkeepClient } from '../perkeep/client';
-import { type Progress, saveCapture } from '../perkeep/write';
+import type { RecordStore } from '../model/store';
+import type { Progress } from '../perkeep/write';
 
 export interface PkSavedDetail {
   /** The new records. */
@@ -26,7 +26,7 @@ const fresh = (): Progress => ({ attrs: new Set() });
 
 class Compose extends LitElement {
   static properties = {
-    client: { attribute: false },
+    store: { attribute: false },
     text: { state: true },
     noteTitle: { state: true },
     photos: { state: true },
@@ -34,7 +34,7 @@ class Compose extends LitElement {
     error: { state: true },
   };
 
-  declare client: PerkeepClient;
+  declare store: RecordStore;
   declare private text: string;
   declare private noteTitle: string;
   declare private photos: Photo[];
@@ -113,14 +113,14 @@ class Compose extends LitElement {
       // The time is kept for a second try, so the same words make the same file.
       const note = this.text.trim() ? textCapture(this.text, this.noteTitle, (this.note.at ??= new Date())) : undefined;
       if (note) {
-        refs.push(await saveCapture(this.client, note, this.note.progress));
+        refs.push(await this.store.capture(note, this.note.progress));
         names.push(note.url ? 'the link' : 'the note');
         this.text = '';
         this.noteTitle = '';
         this.note = { progress: fresh() };
       }
       for (const photo of this.photos) {
-        refs.push(await saveCapture(this.client, photoCapture(photo.file, title), photo.progress));
+        refs.push(await this.store.capture(photoCapture(photo.file, title), photo.progress));
         names.push(photo.file.name);
         this.drop(photo);
       }
