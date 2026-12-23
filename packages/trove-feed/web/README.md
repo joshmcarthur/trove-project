@@ -33,6 +33,18 @@ Seed it with fake records:
 PERKEEP_PASSWORD=$(docker compose -p trove-dev -f deploy/perkeep/compose.yaml exec -T perkeep cat /var/lib/perkeep/.config/perkeep/owner-password) uv run --all-extras python deploy/perkeep/seed.py
 ```
 
+## Develop handlers
+
+Name a folder of [handlers](../HANDLERS.md) when you start the dev server:
+
+```bash
+TROVE_FEED_HANDLERS="$PWD/packages/trove-feed/examples/handlers" npm --prefix packages/trove-feed/web run dev
+```
+
+The dev server serves the folder as `trove-feed` does, but reads it on each
+request, so reload the page to see a change. It does not serve the handlers of
+installed packages.
+
 ## Test
 
 ```bash

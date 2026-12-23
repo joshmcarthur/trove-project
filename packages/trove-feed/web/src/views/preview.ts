@@ -1,7 +1,7 @@
 /** What a record looks like in full, when its handler has no detail element. */
 import { LitElement, css, html, nothing } from 'lit';
 
-import type { HandlerApi, Item } from '../handlers/contract';
+import type { Item, ReadApi } from '../handlers/contract';
 import { cardStyles, fileSize, opens, safeHref, tile, titleOf } from '../handlers/parts';
 import { mimeOf } from '../handlers/registry';
 
@@ -12,7 +12,7 @@ class Preview extends LitElement {
     text: { state: true },
   };
 
-  declare api: HandlerApi;
+  declare api: ReadApi;
   declare item: Item;
   declare private text?: string;
 

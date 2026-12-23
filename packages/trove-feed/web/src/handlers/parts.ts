@@ -1,7 +1,7 @@
 /** What the built-in cards share. */
 import { css, html, nothing } from 'lit';
 
-import type { HandlerApi, Item } from './contract';
+import type { Item, ReadApi } from './contract';
 
 /** Only web links from data become links. */
 export function safeHref(value: string): string | undefined {
@@ -31,7 +31,7 @@ export const opens = (ref: string) => (event: Event) =>
   event.currentTarget!.dispatchEvent(new CustomEvent('pk-open', { detail: { ref }, bubbles: true, composed: true }));
 
 /** A square that opens a record: its thumbnail, or else its title. */
-export function tile(api: HandlerApi, item: Item, px: number) {
+export function tile(api: ReadApi, item: Item, px: number) {
   const src = api.thumbnailUrl(item, px);
   return html`<button class="tile" type="button" aria-label=${`Open ${titleOf(item)}`} @click=${opens(item.ref)}>
     ${src ? html`<img src=${src} alt="" loading="lazy" />` : titleOf(item)}
@@ -53,7 +53,7 @@ export function card(kind: string, detail: string | undefined, body: unknown, va
   </article>`;
 }
 
-export function download(api: HandlerApi, item: Item) {
+export function download(api: ReadApi, item: Item) {
   const url = api.fileUrl(item);
   return url ? html`<p><a class="button" href=${url} download>Download</a></p>` : nothing;
 }

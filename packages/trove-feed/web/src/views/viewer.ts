@@ -1,7 +1,7 @@
 /** One photo on the whole screen, with the photo before and after it. */
 import { LitElement, css, html, nothing } from 'lit';
 
-import type { HandlerApi, Item } from '../handlers/contract';
+import type { Item, ReadApi } from '../handlers/contract';
 import { titleOf } from '../handlers/parts';
 import { printRoute } from '../model/route';
 
@@ -13,7 +13,7 @@ export class Viewer extends LitElement {
     photos: { attribute: false },
   };
 
-  declare api?: HandlerApi;
+  declare api?: ReadApi;
   declare record: string;
   /** The open record. It is shown when the feed's photos do not have it. */
   declare item?: Item;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { builtins, registry } from '../src/handlers/builtin';
+import { builtins } from '../src/handlers/builtin';
 import type { Item } from '../src/handlers/contract';
 import { type Handler, Registry, readManifest } from '../src/handlers/registry';
+
+const registry = new Registry(builtins);
 
 function item(attrs: Item['attrs'], name?: string, mime?: string): Item {
   const file = name ? { ref: 'sha224-f', name, size: 1, mime } : undefined;

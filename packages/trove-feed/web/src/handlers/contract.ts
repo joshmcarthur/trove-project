@@ -50,7 +50,8 @@ export interface ClaimRecord {
   value?: string;
 }
 
-export interface HandlerApi {
+/** What any part of the app can read. */
+export interface ReadApi {
   readonly readOnly: boolean;
   /** Empty when the item has no image file. */
   thumbnailUrl(item: Item, px: number): string;
@@ -61,6 +62,21 @@ export interface HandlerApi {
   lookup(ref: string): Item | undefined;
   /** Oldest first. */
   claims(ref: string): Promise<ClaimRecord[]>;
+}
+
+/** What the host gives an element. */
+export interface HandlerApi extends ReadApi {
+  /**
+   * Writes to the element's own item. Resolves once it is saved and `item` is
+   * set again. Rejects in a past view, and when any of it was not saved.
+   */
+  set(set: Record<string, string>): Promise<void>;
+}
+
+/** What the app gives its own views. The host does not pass it to a handler. */
+export interface AppApi extends ReadApi {
+  /** Writes `set`, and says what was saved. Rejects when any of it was not. */
+  write(ref: string, set: Record<string, string>): Promise<void>;
 }
 
 export type Context = 'card' | 'detail';
@@ -76,14 +92,8 @@ export interface PkOpenDetail {
   ref: string;
 }
 
-export interface PkSetDetail {
-  set: Record<string, string>;
-  label: string;
-}
-
 declare global {
   interface HTMLElementEventMap {
     'pk-open': CustomEvent<PkOpenDetail>;
-    'pk-set': CustomEvent<PkSetDetail>;
   }
 }

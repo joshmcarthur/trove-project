@@ -1,5 +1,5 @@
 import type { Manifest, Match } from './contract';
-import { type Handler, Registry, readManifest } from './registry';
+import { type Handler, readManifest } from './registry';
 
 // The order here is the match order among built-ins.
 const BUILTIN: [string, Match][] = [
@@ -19,5 +19,3 @@ export const builtins: Handler[] = BUILTIN.map(([id, match]) => {
   if (!manifest) throw new Error(warnings.join('; '));
   return { manifest, rank: Number.MAX_SAFE_INTEGER, file: id, builtin: true };
 });
-
-export const registry = new Registry(builtins);

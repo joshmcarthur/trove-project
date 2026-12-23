@@ -1,25 +1,31 @@
 /** One record: its preview and fields, and beside them its history, claims and blobs. */
 import '../handlers/host';
+import './actions';
 import './preview';
 import './record-tabs';
 import './viewer';
 
 import { LitElement, css, html, nothing } from 'lit';
 
-import { createApi } from '../handlers/api';
-import { registry } from '../handlers/builtin';
-import type { ClaimRecord, HandlerApi, Item } from '../handlers/contract';
+import type { AppApi, ClaimRecord, Item } from '../handlers/contract';
 import { cardStyles, hidden, safeHref, titleOf } from '../handlers/parts';
+import type { Registry } from '../handlers/registry';
 import { dateTime, formatDate } from '../model/days';
 import { toItem } from '../model/item';
+import { RULES, type RecordStore, type Records } from '../model/store';
 import type { PerkeepClient } from '../perkeep/client';
+import type { Meta } from '../perkeep/types';
 import type { Viewer } from './viewer';
 
-const RULES = [{ attrs: ['camliContent', 'camliMember'] }];
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 class Detail extends LitElement {
   static properties = {
     client: { attribute: false },
+    store: { attribute: false },
+    api: { attribute: false },
+    records: { attribute: false },
+    registry: { attribute: false },
     record: { attribute: false },
     photos: { attribute: false },
     back: { attribute: false },
@@ -30,32 +36,52 @@ class Detail extends LitElement {
   };
 
   declare client: PerkeepClient;
+  declare store: RecordStore;
+  declare api: AppApi;
+  declare records: Records;
+  declare registry: Registry;
   declare record: string;
   declare photos: Item[];
   /** The feed address the record was opened from. */
   declare back: string;
   /** The date of the past step shown. Absent shows the record as it is now. */
   declare private at?: string;
-  /** `item` is absent when there is no record to show. */
-  declare private shown?: { item?: Item; api: HandlerApi; found: boolean };
+  /**
+   * The view that has loaded. `past` is the record at the date `at`. The record
+   * as it is now is not kept here: it comes from `records`.
+   */
+  declare private shown?: { at?: string; past?: Item; found: boolean };
   declare private claims: ClaimRecord[];
   declare private error: string;
 
-  /** The file of the record as it is now, for the Blobs tab. */
-  private content?: string;
   private loads = 0;
-  /** The viewer keeps this while the next record loads. */
-  private files?: HandlerApi;
+  private reads = 0;
+  // One for every past view, so a handler's element is updated in place.
+  private past?: AppApi;
+  private pastMeta: Meta = {};
+
+  private get item(): Item | undefined {
+    return this.shown?.at ? this.shown.past : this.records.get(this.record);
+  }
 
   protected willUpdate(changed: Map<string, unknown>) {
-    if (changed.has('client')) this.files = createApi(this.client, () => undefined);
+    if (changed.has('api')) {
+      this.past = { ...this.api, readOnly: true, lookup: (ref) => toItem(ref, this.pastMeta) };
+    }
     if (changed.has('record')) {
       this.at = undefined;
       this.shown = undefined;
-      this.content = undefined;
       this.claims = [];
     }
-    if (changed.has('record') || changed.has('at')) void this.load();
+    if (changed.has('record') || changed.has('at')) {
+      void this.load();
+      return;
+    }
+    // A record that changed has new claims.
+    const before = (changed.get('records') as Records | undefined)?.get(this.record);
+    if (before && before !== this.records.get(this.record)) {
+      this.readClaims().catch((error) => (this.error = message(error)));
+    }
   }
 
   protected updated(changed: Map<string, unknown>) {
@@ -69,20 +95,24 @@ class Detail extends LitElement {
     const { client, record, at } = this;
     const load = ++this.loads;
     this.error = '';
+    const read = async () => {
+      if (!at) return { found: await this.store.read(record) };
+      const meta = await client.describe(record, { at, rules: RULES });
+      if (load === this.loads) this.pastMeta = meta;
+      return { at, past: toItem(record, meta), found: !!meta[record] };
+    };
     try {
-      const [meta, claims] = await Promise.all([
-        client.describe(record, { at, rules: RULES }),
-        this.files!.claims(record),
-      ]);
-      if (load !== this.loads) return;
-      const api = createApi(client, (ref) => toItem(ref, meta));
-      const item = toItem(record, meta);
-      if (!at) this.content = item?.attrs.camliContent?.[0];
-      this.claims = claims;
-      this.shown = { item, api: { ...api, readOnly: !!at }, found: !!meta[record] };
+      const [shown] = await Promise.all([read(), this.readClaims()]);
+      if (load === this.loads) this.shown = shown;
     } catch (error) {
-      if (load === this.loads) this.error = error instanceof Error ? error.message : String(error);
+      if (load === this.loads) this.error = message(error);
     }
+  }
+
+  private async readClaims(): Promise<void> {
+    const read = ++this.reads;
+    const claims = await this.api.claims(this.record);
+    if (read === this.reads) this.claims = claims;
   }
 
   private fields(item: Item) {
@@ -109,14 +139,14 @@ class Detail extends LitElement {
   }
 
   /** A handler's own detail element takes the place of the preview. */
-  private preview(item: Item, api: HandlerApi) {
-    const handler = registry.pick(item);
+  private preview(item: Item, api: AppApi) {
+    const handler = this.registry.pick(item);
     return handler?.manifest.elements?.detail
       ? html`<pk-handler .api=${api} .handler=${handler} .context=${'detail'} .item=${item}></pk-handler>`
       : html`<pk-preview .api=${api} .item=${item} @pk-view=${this.view}></pk-preview>`;
   }
 
-  private original(item: Item, api: HandlerApi) {
+  private original(item: Item, api: AppApi) {
     const url = api.fileUrl(item);
     return url ? html`<p><a class="button" href=${url} download>Download original</a></p>` : nothing;
   }
@@ -126,8 +156,10 @@ class Detail extends LitElement {
   }
 
   private body() {
-    const { item, api, found } = this.shown!;
-    if (!found || (!item && !this.at)) {
+    const { item } = this;
+    const { at, found } = this.shown!;
+    const api = at ? this.past! : this.api;
+    if (!found || (!item && !at)) {
       return html`<p role="alert">
         ${found ? 'This blob is not a record.' : 'There is no record with this reference.'}
         <a href=${this.back}>Back to feed</a>
@@ -135,22 +167,24 @@ class Detail extends LitElement {
     }
     return html`<div class="columns">
       <article>
-        ${this.at
+        ${at
           ? html`<p class="past" role="status">
-              As it was on ${dateTime(this.at)}.
+              As it was on ${dateTime(at)}.
               <button type="button" @click=${() => (this.at = undefined)}>Show it now</button>
             </p>`
           : nothing}
         ${item
           ? html`<h2 tabindex="-1">${titleOf(item)}</h2>
-              ${item.date && !this.at ? html`<p class="kind">${formatDate(item.date)}</p>` : nothing}
-              ${this.preview(item, api)} ${this.fields(item)} ${this.original(item, api)}`
+              ${item.date && !at ? html`<p class="kind">${formatDate(item.date)}</p>` : nothing}
+              ${this.preview(item, api)}
+              <pk-actions .api=${api} .item=${item} .manifest=${this.registry.pick(item)?.manifest}></pk-actions>
+              ${this.fields(item)} ${this.original(item, api)}`
           : nothing}
       </article>
       <pk-record-tabs
         .client=${this.client}
         .record=${this.record}
-        .content=${this.content}
+        .content=${this.records.get(this.record)?.attrs.camliContent?.[0]}
         .claims=${this.claims}
         .at=${this.at}
         @pk-step=${(event: CustomEvent<string>) => (this.at = event.detail)}
@@ -159,15 +193,17 @@ class Detail extends LitElement {
   }
 
   render() {
+    const { shown } = this;
+    // A failed reload leaves the record that is already here.
+    const ready = shown?.at === this.at;
     return html`${this.error
       ? html`<div role="alert">
           <p>Could not load the record. ${this.error}</p>
           <button type="button" @click=${() => this.load()}>Try again</button>
         </div>`
-      : this.shown
-        ? this.body()
-        : html`<p role="status">Loading…</p>`}
-    <pk-viewer .api=${this.files} .record=${this.record} .item=${this.shown?.item} .photos=${this.photos}></pk-viewer>`;
+      : nothing}
+    ${shown && (ready || !this.error) ? this.body() : this.error ? nothing : html`<p role="status">Loading…</p>`}
+    <pk-viewer .api=${this.api} .record=${this.record} .item=${this.item} .photos=${this.photos}></pk-viewer>`;
   }
 
   static styles = [

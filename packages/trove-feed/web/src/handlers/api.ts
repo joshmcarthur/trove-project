@@ -1,5 +1,5 @@
 import type { PerkeepClient } from '../perkeep/client';
-import type { HandlerApi, Item } from './contract';
+import type { AppApi, Item } from './contract';
 
 // Blocks that end a line when HTML is shown as text.
 const BLOCKS = 'address,article,aside,blockquote,br,div,figure,h1,h2,h3,h4,h5,h6,hr,li,ol,p,pre,section,table,tr,ul';
@@ -12,7 +12,11 @@ function plainText(html: string): string {
   return (body.textContent ?? '').replace(/\n\s*\n\s*/g, '\n\n').trim();
 }
 
-export function createApi(client: PerkeepClient, lookup: (ref: string) => Item | undefined): HandlerApi {
+export function createApi(
+  client: PerkeepClient,
+  lookup: (ref: string) => Item | undefined,
+  write: AppApi['write'],
+): AppApi {
   const { uiRoot } = client.config;
   const url = (kind: string, ref: string, name = 'file') =>
     `${uiRoot}${kind}/${encodeURIComponent(ref)}/${encodeURIComponent(name)}`;
@@ -35,6 +39,7 @@ export function createApi(client: PerkeepClient, lookup: (ref: string) => Item |
     },
     plainText,
     lookup,
+    write,
     async claims(ref) {
       const claims = await client.claims(ref);
       return claims

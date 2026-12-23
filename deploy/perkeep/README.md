@@ -215,6 +215,26 @@ for the owner password. The `core` image has no feed, so `/trove/` answers 502.
 The app is early work. See
 [its README](../../packages/trove-feed/web/README.md) to develop it.
 
+### Feed handlers
+
+A handler says how the feed shows one kind of record. See
+[the handler contract](../../packages/trove-feed/HANDLERS.md) and
+[the examples](../../packages/trove-feed/examples/handlers). To install your own,
+add the override file and name the folder by its absolute path:
+
+```bash
+export TROVE_FEED_HANDLERS_DIR=/path/to/handlers
+docker compose -f deploy/perkeep/compose.yaml -f deploy/perkeep/compose.handlers.yaml up -d
+```
+
+- Handler files load without sign-in. They must hold nothing private.
+- A handler runs with full access to the archive. Install only files you trust.
+- The files are read once. After a change, run `restart trove`.
+- Only `.js`, `.json`, `.css`, `.svg`, `.png` and `.woff2` files of up to 2 MiB
+  are served. Names use letters, digits, `.`, `_` and `-`, and do not start with
+  a dot.
+- The folder must be readable by uid 1990, the `trove` user.
+
 ## MCP server
 
 The `search` plugin can serve the index to MCP clients over HTTP, from inside
