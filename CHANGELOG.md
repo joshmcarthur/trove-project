@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0](https://github.com/joshmcarthur/trove-project/compare/v1.3.0...v1.4.0) (2026-12-23)
+
+
+### Features
+
+* Load external feed handlers and run their actions with Undo ([#393](https://github.com/joshmcarthur/trove-project/issues/393)) ([02d5992](https://github.com/joshmcarthur/trove-project/commit/02d5992fcda388165e2d24cd7dc512ffba5dd4a9))
+* Open a record to see it, its history and its blobs ([#391](https://github.com/joshmcarthur/trove-project/issues/391)) ([275747d](https://github.com/joshmcarthur/trove-project/commit/275747d702fee82ee616553479a6c07486c93d07))
+* Search the feed with plain words and type chips ([#392](https://github.com/joshmcarthur/trove-project/issues/392)) ([33a0b8a](https://github.com/joshmcarthur/trove-project/commit/33a0b8abc7b98b75b68a0b6b80f9f92fe591df59))
+* Show Perkeep records in a feed through a handler contract ([#390](https://github.com/joshmcarthur/trove-project/issues/390)) ([f3ddfd9](https://github.com/joshmcarthur/trove-project/commit/f3ddfd9fd9c1f5c209a617163187996c3bad3952))
+* Write notes, links and photos from the feed ([#394](https://github.com/joshmcarthur/trove-project/issues/394)) ([76624c4](https://github.com/joshmcarthur/trove-project/commit/76624c4d8f59ed702efcd4507553bd14bbae2f3d))
+
+
+### Bug Fixes
+
+* Build Perkeep with the claims deadlock fix ([#398](https://github.com/joshmcarthur/trove-project/issues/398)) ([6da5090](https://github.com/joshmcarthur/trove-project/commit/6da5090ccae9440f70f3932352667d3bba5fbc92))
+
 ## [1.3.0](https://github.com/joshmcarthur/trove-project/compare/v1.2.0...v1.3.0) (2026-12-22)
 
 
