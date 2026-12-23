@@ -1,10 +1,9 @@
-/** The hidden records, each with Unhide. It pages and refreshes as the feed does. */
+/** The hidden records, each with Unhide. It pages and updates as the feed does. */
 import { css, html } from 'lit';
 
 import type { Entry } from '../model/days';
 import { isHidden } from '../model/item';
 import { HIDDEN } from '../model/search';
-import { changeEvent } from './edit';
 import { Feed } from './feed';
 
 class Hidden extends Feed {
@@ -24,19 +23,17 @@ class Hidden extends Feed {
     return isHidden(item);
   }
 
+  private unhide(ref: string) {
+    // The app says why it failed.
+    this.api.edit(ref, { set: { camliDefVis: '' } }).catch(() => {});
+  }
+
   protected entry(entry: Entry) {
     if (entry.photos) return super.entry(entry);
     const { ref } = entry.item;
     return html`<div class="record">
       ${super.entry(entry)}
-      <button
-        type="button"
-        class="unhide"
-        @click=${(event: Event) =>
-          event.currentTarget!.dispatchEvent(changeEvent({ ref, edit: { set: { camliDefVis: '' } } }))}
-      >
-        Unhide
-      </button>
+      <button type="button" class="unhide" @click=${() => this.unhide(ref)}>Unhide</button>
     </div>`;
   }
 

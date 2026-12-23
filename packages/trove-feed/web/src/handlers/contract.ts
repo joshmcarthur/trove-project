@@ -1,4 +1,5 @@
 /** The handler contract, api 1. HANDLERS.md is its public description. */
+import type { Edit } from '../model/changes';
 
 export type Match = { camliNodeType: string } | { mime: string } | { attr: string };
 
@@ -77,6 +78,8 @@ export interface HandlerApi extends ReadApi {
 export interface AppApi extends ReadApi {
   /** Writes `set`, and says what was saved. Rejects when any of it was not. */
   write(ref: string, set: Record<string, string>): Promise<void>;
+  /** The same for an edit, which can change what a handler may not. */
+  edit(ref: string, edit: Edit): Promise<void>;
 }
 
 export type Context = 'card' | 'detail';

@@ -181,7 +181,11 @@ class Detail extends LitElement {
               <pk-actions .api=${api} .item=${item} .manifest=${this.registry.pick(item)?.manifest}></pk-actions>
               ${api.readOnly
                 ? nothing
-                : html`<pk-edit .item=${item} .link=${this.registry.pick(item)?.manifest.id === 'link'}></pk-edit>`}
+                : html`<pk-edit
+                    .api=${api}
+                    .item=${item}
+                    .link=${this.registry.pick(item)?.manifest.id === 'link'}
+                  ></pk-edit>`}
               ${this.fields(item)} ${this.original(item, api)}`
           : nothing}
       </article>

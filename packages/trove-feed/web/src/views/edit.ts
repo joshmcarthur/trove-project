@@ -4,29 +4,10 @@
  */
 import { LitElement, css, html, nothing } from 'lit';
 
-import type { Item } from '../handlers/contract';
+import type { AppApi, Item } from '../handlers/contract';
 import type { Edit } from '../model/changes';
 import { dayKey } from '../model/days';
 import { isHidden } from '../model/item';
-import { writeEvent } from './actions';
-
-export interface PkChangeDetail {
-  ref: string;
-  edit: Edit;
-  /** Called after the write, with whether it was saved. */
-  done?: (saved: boolean) => void;
-}
-
-declare global {
-  interface HTMLElementEventMap {
-    /** The app's own event. A handler's element cannot send it. */
-    'pk-change': CustomEvent<PkChangeDetail>;
-  }
-}
-
-export function changeEvent(detail: PkChangeDetail) {
-  return new CustomEvent('pk-change', { detail, bubbles: true, composed: true });
-}
 
 const FIELDS = ['title', 'description'] as const;
 type Draft = Partial<Record<(typeof FIELDS)[number], string>>;
@@ -35,6 +16,7 @@ const typed = (event: Event) => (event.target as HTMLInputElement).value;
 
 class Editor extends LitElement {
   static properties = {
+    api: { attribute: false },
     item: { attribute: false },
     link: { attribute: false },
     editing: { state: true },
@@ -43,6 +25,7 @@ class Editor extends LitElement {
     tag: { state: true },
   };
 
+  declare api: AppApi;
   declare item: Item;
   declare link: boolean;
   declare private editing: boolean;
@@ -73,16 +56,19 @@ class Editor extends LitElement {
   }
 
   /** `then` runs when the write was saved. A failed one keeps what was typed. */
-  private send(edit: Edit, then?: () => void) {
+  private async send(edit: Edit, then?: () => void) {
     // Set before the write, so a second press does nothing.
     if (this.saving) return;
     this.saving = true;
     const { ref } = this.item;
-    const done = (saved: boolean) => {
+    try {
+      await this.api.edit(ref, edit);
+      if (ref === this.item.ref) then?.();
+    } catch {
+      // The app has already said why it failed.
+    } finally {
       this.saving = false;
-      if (saved && ref === this.item.ref) then?.();
-    };
-    this.dispatchEvent(changeEvent({ ref, edit, done }));
+    }
   }
 
   private toggle() {
@@ -109,7 +95,7 @@ class Editor extends LitElement {
   }
 
   private markRead() {
-    this.dispatchEvent(writeEvent({ ref: this.item.ref, set: { read: '$today' }, label: 'Mark read' }));
+    this.api.write(this.item.ref, { read: '$today' }).catch(() => {});
   }
 
   private form() {

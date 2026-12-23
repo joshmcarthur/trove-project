@@ -11,7 +11,7 @@ import { createApi } from './handlers/api';
 import type { AppApi, Item, PkOpenDetail } from './handlers/contract';
 import { loadRegistry } from './handlers/load';
 import type { Registry } from './handlers/registry';
-import type { Change } from './model/changes';
+import { type Change, inverse, said } from './model/changes';
 import { dayKey, formatDate } from './model/days';
 import { isBlobRef, parseRoute, printRoute, type FeedRoute, type Route } from './model/route';
 import { constraintFor } from './model/search';
@@ -29,10 +29,6 @@ function focused(): HTMLElement | undefined {
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** What was written, in words. An absent value was removed. */
-const said = (changes: readonly { attr: string; after?: string }[]) =>
-  changes.map(({ attr, after }) => (after === undefined ? `${attr} removed` : `${attr} = ${after}`)).join(', ');
 
 /** What to add when a write was saved, but the page may not show it. */
 const late = ({ current }: Saved) => (current ? '' : '. Reload the page to see it.');
@@ -131,7 +127,10 @@ class App extends LitElement {
       );
       this.registry = registry;
       this.store = store;
-      this.api = createApi(client, (ref) => store.records.get(ref), this.write);
+      this.api = createApi(client, (ref) => store.records.get(ref), {
+        write: (ref, set) => this.report(ref, () => store.write(ref, set)),
+        edit: (ref, edit) => this.report(ref, () => store.edit(ref, edit)),
+      });
       this.client = client;
     } catch (error) {
       this.error = error;
@@ -168,14 +167,14 @@ class App extends LitElement {
     this.notice = { text: text.join(' '), links: [...links].map(([label, href]) => ({ label, href })) };
   }
 
-  private readonly write: AppApi['write'] = async (ref, set) => {
+  /** Says what a write saved, with Undo. Rejects when any of it was not. */
+  private async report(ref: string, write: () => Promise<Saved>): Promise<void> {
     this.notice = { text: 'Saving…' };
     try {
-      const saved = await this.store!.write(ref, set);
-      this.notice = {
-        text: `Saved: ${said(saved.changes)}${late(saved)}`,
-        undo: () => this.undo(ref, saved.changes),
-      };
+      const saved = await write();
+      this.notice = saved.changes.length
+        ? { text: `Saved: ${said(saved.changes)}${late(saved)}`, undo: () => this.undo(ref, saved.changes) }
+        : { text: 'Nothing to change.' };
     } catch (error) {
       const written = error instanceof WriteError ? error.written : [];
       this.notice = written.length
@@ -187,14 +186,13 @@ class App extends LitElement {
         : { text: `Not saved. ${message(error)}`, error: true };
       throw error;
     }
-  };
+  }
 
   private async undo(ref: string, changes: readonly Change[]) {
     this.notice = { text: 'Undoing…' };
     try {
       const saved = await this.store!.undo(ref, changes);
-      const restored = changes.map(({ attr, before }) => ({ attr, after: before }));
-      this.notice = { text: `Undone: ${said(restored)}${late(saved)}` };
+      this.notice = { text: `Undone: ${said(changes.map(inverse))}${late(saved)}` };
     } catch (error) {
       // After a part is restored, or a later change, Undo cannot run again.
       const again = error instanceof WriteError && !error.written.length;
@@ -279,7 +277,13 @@ class App extends LitElement {
           ></pk-feed>
         </div>
         ${route.view === 'hidden'
-          ? html`<pk-hidden .client=${client} .registry=${this.registry}></pk-hidden>`
+          ? html`<pk-hidden
+              .store=${this.store}
+              .api=${this.api}
+              .records=${this.records}
+              .written=${this.written}
+              .registry=${this.registry}
+            ></pk-hidden>`
           : nothing}
         ${route.view === 'item'
           ? html`<pk-detail

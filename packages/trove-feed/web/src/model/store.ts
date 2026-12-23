@@ -2,9 +2,9 @@
 import type { Item } from '../handlers/contract';
 import type { PerkeepClient } from '../perkeep/client';
 import type { Meta, SearchQuery } from '../perkeep/types';
-import { type Progress, applySet, saveCapture, undoSet } from '../perkeep/write';
+import { type Progress, applyEdit, applySet, saveCapture, undoSet } from '../perkeep/write';
 import type { Capture } from './capture';
-import type { Change } from './changes';
+import type { Change, Edit } from './changes';
 import { toItem } from './item';
 
 /** An item keeps its identity until its record, its file or a member changes. */
@@ -67,6 +67,10 @@ export class RecordStore {
 
   write(ref: string, set: unknown): Promise<Saved> {
     return this.queue(`${ref} ${JSON.stringify(set)}`, ref, () => applySet(this.client, ref, set));
+  }
+
+  edit(ref: string, edit: Edit): Promise<Saved> {
+    return this.queue(`${ref} ${JSON.stringify(edit)}`, ref, () => applyEdit(this.client, ref, edit));
   }
 
   undo(ref: string, changes: readonly Change[]): Promise<Saved> {
