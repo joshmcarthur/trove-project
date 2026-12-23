@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { claimDates, planSet, planUndo, resolveSet } from '../src/model/changes';
+import { claimDates, planEdit, planSet, planUndo, resolveSet, said, writeOf } from '../src/model/changes';
 
 const NOW = new Date(2026, 11, 22, 9, 30);
 
@@ -58,6 +58,47 @@ describe('planSet and planUndo', () => {
     for (const b of [['z'], ['y', 'z'], []]) {
       expect(() => planUndo({ a: ['x'], b }, changes)).toThrow('changed since');
     }
+  });
+});
+
+describe('planEdit', () => {
+  const tags = { tag: ['one', 'two'] };
+
+  it('adds or removes one tag and leaves the others alone', () => {
+    expect(planEdit(tags, { addTag: ' three ' }).map(writeOf)).toEqual([
+      { type: 'add-attribute', attr: 'tag', value: 'three' },
+    ]);
+    expect(planEdit(tags, { removeTag: 'one' }).map(writeOf)).toEqual([
+      { type: 'del-attribute', attr: 'tag', value: 'one' },
+    ]);
+    expect(planEdit(tags, { addTag: 'two' })).toEqual([]);
+    expect(planEdit(tags, { removeTag: 'gone' })).toEqual([]);
+    expect(() => planEdit(tags, { addTag: '  ' })).toThrow('needs a name');
+  });
+
+  it('undoes a tag edit, also after other tags changed, but not after its own did', () => {
+    const added = planEdit(tags, { addTag: 'three' });
+    expect(planUndo({ tag: ['two', 'three', 'four'] }, added)).toEqual([
+      { type: 'del-attribute', attr: 'tag', value: 'three' },
+    ]);
+    expect(() => planUndo(tags, added)).toThrow('changed since');
+    const removed = planEdit(tags, { removeTag: 'one' });
+    expect(planUndo({ tag: ['two'] }, removed)).toEqual([{ type: 'add-attribute', attr: 'tag', value: 'one' }]);
+    expect(() => planUndo(tags, removed)).toThrow('changed since');
+  });
+
+  it('writes only what differs, and removes an emptied attribute', () => {
+    const changes = planEdit({ title: ['t'], description: ['c'] }, { set: { title: 't', description: '' } });
+    expect(changes.map(writeOf)).toEqual([{ type: 'del-attribute', attr: 'description' }]);
+    expect(planUndo({}, changes)).toEqual([{ type: 'set-attribute', attr: 'description', value: 'c' }]);
+    expect(() => planUndo({ description: ['newer'] }, changes)).toThrow('changed since');
+    expect(said(changes)).toBe('caption removed');
+  });
+
+  it('unhides by removing the attribute', () => {
+    const changes = planEdit({ camliDefVis: ['hide'] }, { set: { camliDefVis: '' } });
+    expect(changes.map(writeOf)).toEqual([{ type: 'del-attribute', attr: 'camliDefVis' }]);
+    expect(said(changes)).toBe('visible again');
   });
 });
 

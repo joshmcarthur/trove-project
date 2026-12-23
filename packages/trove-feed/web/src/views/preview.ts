@@ -4,6 +4,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import type { Item, ReadApi } from '../handlers/contract';
 import { cardStyles, fileSize, opens, safeHref, tile, titleOf } from '../handlers/parts';
 import { mimeOf } from '../handlers/registry';
+import { isHidden } from '../model/item';
 
 class Preview extends LitElement {
   static properties = {
@@ -58,7 +59,7 @@ class Preview extends LitElement {
   }
 
   private members() {
-    const members = this.item.attrs.camliMember;
+    const members = this.item.attrs.camliMember?.filter((ref) => !isHidden(this.api.lookup(ref)));
     if (!members) return nothing;
     return html`<p>${members.length === 1 ? '1 item' : `${members.length} items`}</p>
       <div class="members">

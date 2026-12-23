@@ -9,7 +9,7 @@ export interface Search {
 }
 
 export type FeedRoute = { view: 'feed' } & Search;
-export type Route = FeedRoute | { view: 'item'; ref: string } | { view: 'bad' };
+export type Route = FeedRoute | { view: 'item'; ref: string } | { view: 'hidden' } | { view: 'bad' };
 
 // Perkeep v0.12 makes sha224 refs and still reads sha1 ones.
 const BLOB_REF = /^(sha224-[0-9a-f]{56}|sha1-[0-9a-f]{40})$/;
@@ -26,6 +26,7 @@ function parseFeed(hash: string): FeedRoute {
 }
 
 export function parseRoute(hash: string): Route {
+  if (hash === '#/hidden') return { view: 'hidden' };
   const item = /^#\/item(?:\/(.*))?$/.exec(hash);
   if (!item) return parseFeed(hash);
   const ref = item[1] ?? '';
@@ -34,6 +35,7 @@ export function parseRoute(hash: string): Route {
 
 export function printRoute(route: Exclude<Route, { view: 'bad' }>): string {
   if (route.view === 'item') return `#/item/${route.ref}`;
+  if (route.view === 'hidden') return '#/hidden';
   const params = new URLSearchParams();
   if (route.q) params.set('q', route.q);
   if (route.chip !== 'all') params.set('type', route.chip);

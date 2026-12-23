@@ -1,6 +1,16 @@
-/** Writes: an action or its Undo, after reading the record again, and new records. */
+/** Writes: an action, an edit or their Undo, after reading the record again, and new records. */
 import { type Capture, captureAttrs } from '../model/capture';
-import { type Change, type Write, claimDates, planSet, planUndo, resolveSet } from '../model/changes';
+import {
+  type Change,
+  type Edit,
+  type Write,
+  claimDates,
+  planEdit,
+  planSet,
+  planUndo,
+  resolveSet,
+  writeOf,
+} from '../model/changes';
 import type { PerkeepClient } from './client';
 
 /** A write that stopped. `written` says which changes were saved before it did. */
@@ -43,8 +53,15 @@ export async function applySet(client: PerkeepClient, ref: string, set: unknown,
   const values = resolveSet(set, now);
   const { attrs, claims } = await read(client, ref);
   const changes = planSet(attrs, values);
-  const writes = changes.map(({ attr, after }): Write => ({ type: 'set-attribute', attr, value: after }));
-  await send(client, ref, changes, writes, claims, now);
+  await send(client, ref, changes, changes.map(writeOf), claims, now);
+  return changes;
+}
+
+/** An edit from the record view. Gives no changes when the record already reads so. */
+export async function applyEdit(client: PerkeepClient, ref: string, edit: Edit, now = new Date()): Promise<Change[]> {
+  const { attrs, claims } = await read(client, ref);
+  const changes = planEdit(attrs, edit);
+  await send(client, ref, changes, changes.map(writeOf), claims, now);
   return changes;
 }
 

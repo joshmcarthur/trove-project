@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { photoCapture, textCapture } from '../src/model/capture';
 import { toItem } from '../src/model/item';
-import { constraintFor } from '../src/model/search';
+import { HIDDEN, constraintFor } from '../src/model/search';
 import { PerkeepClient, blobRef } from '../src/perkeep/client';
-import { type Progress, applySet, saveCapture, undoSet } from '../src/perkeep/write';
+import { type Progress, applyEdit, applySet, saveCapture, undoSet } from '../src/perkeep/write';
 
 const CONFIG = {
   blobRoot: '/bs/',
@@ -121,6 +121,28 @@ describe.skipIf(!origin || !password)('PerkeepClient with a real Perkeep', () =>
     expect(await attrs()).toEqual({ lastWatered: ['2026-01-01'] });
     await expect(undoSet(client, permanode, changes)).rejects.toThrow('changed since');
     expect((await client.claims(permanode)).map((claim) => claim.type)).toHaveLength(5);
+  }, 30_000);
+
+  it('edits one tag, hides and unhides, then undoes', async () => {
+    const client = await PerkeepClient.discover(authorized);
+    const permanode = await client.createPermanode();
+    await client.claim(permanode, 'add-attribute', 'tag', 'one');
+    const attrs = async () => (await client.describe(permanode))[permanode]?.permanode?.attr;
+    const listed = async (constraint: object) =>
+      (await client.query({ constraint: { logical: { op: 'and', a: constraint, b: { blobRefPrefix: permanode } } } }))
+        .refs;
+
+    const tagged = await applyEdit(client, permanode, { addTag: 'two' });
+    expect((await attrs())?.tag).toEqual(['one', 'two']);
+    await undoSet(client, permanode, tagged);
+    expect((await attrs())?.tag).toEqual(['one']);
+
+    await applyEdit(client, permanode, { set: { camliDefVis: 'hide' } });
+    expect(await listed(HIDDEN)).toEqual([permanode]);
+    expect(await listed(constraintFor({ q: '', chip: 'all' }))).toEqual([]);
+    await applyEdit(client, permanode, { set: { camliDefVis: '' } });
+    expect((await attrs())?.camliDefVis).toBeUndefined();
+    expect(await listed(HIDDEN)).toEqual([]);
   }, 30_000);
 
   it('captures a note and a photo that the feed finds under their dates', async () => {

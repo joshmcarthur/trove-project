@@ -26,6 +26,9 @@ function itemDate(ref: string, meta: Meta): string | undefined {
   );
 }
 
+/** Hidden records are left out of every list. */
+export const isHidden = (item: Item | undefined) => !!item?.attrs.camliDefVis?.includes('hide');
+
 export function toItem(ref: string, meta: Meta): Item | undefined {
   const permanode = meta[ref]?.permanode;
   if (!permanode) return undefined;

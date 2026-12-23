@@ -11,6 +11,7 @@ describe('routes', () => {
     for (const hash of ['', '#', '#/', '#/?type=toString', printRoute(feed)]) {
       expect(parseRoute(hash)).toEqual(feed);
     }
+    expect(parseRoute(printRoute({ view: 'hidden' }))).toEqual({ view: 'hidden' });
     const search = { view: 'feed', q: ' a&b=#"% é ', chip: 'media' } as const;
     expect(parseRoute(printRoute(search))).toEqual(search);
   });

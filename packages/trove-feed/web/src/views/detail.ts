@@ -1,6 +1,7 @@
 /** One record: its preview and fields, and beside them its history, claims and blobs. */
 import '../handlers/host';
 import './actions';
+import './edit';
 import './preview';
 import './record-tabs';
 import './viewer';
@@ -178,6 +179,13 @@ class Detail extends LitElement {
               ${item.date && !at ? html`<p class="kind">${formatDate(item.date)}</p>` : nothing}
               ${this.preview(item, api)}
               <pk-actions .api=${api} .item=${item} .manifest=${this.registry.pick(item)?.manifest}></pk-actions>
+              ${api.readOnly
+                ? nothing
+                : html`<pk-edit
+                    .api=${api}
+                    .item=${item}
+                    .link=${this.registry.pick(item)?.manifest.id === 'link'}
+                  ></pk-edit>`}
               ${this.fields(item)} ${this.original(item, api)}`
           : nothing}
       </article>

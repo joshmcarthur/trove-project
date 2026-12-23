@@ -15,7 +15,7 @@ function plainText(html: string): string {
 export function createApi(
   client: PerkeepClient,
   lookup: (ref: string) => Item | undefined,
-  write: AppApi['write'],
+  writes: Pick<AppApi, 'write' | 'edit'>,
 ): AppApi {
   const { uiRoot } = client.config;
   const url = (kind: string, ref: string, name = 'file') =>
@@ -39,7 +39,7 @@ export function createApi(
     },
     plainText,
     lookup,
-    write,
+    ...writes,
     async claims(ref) {
       const claims = await client.claims(ref);
       return claims

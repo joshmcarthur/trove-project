@@ -122,6 +122,9 @@ function words(q: string, now: Date): Constraint[] {
   return found;
 }
 
+/** What the list of hidden records asks for. */
+export const HIDDEN = { permanode: { attr: 'camliDefVis', value: 'hide' } };
+
 /** Hidden records are left out of every search. */
 export function constraintFor({ q, chip }: Search, now = new Date()): Constraint {
   return and(

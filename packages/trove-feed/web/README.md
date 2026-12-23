@@ -40,6 +40,12 @@ trove-perkeep. No record gets a `dateCreated`, so a photo keeps the date inside
 it. A draft that fails stays on the page, and Save finishes the same record. If
 the page is closed first, a record that has its content stays in the feed.
 
+## Change records
+
+The record view edits the title, caption (`description`) and tags, hides the
+record, and marks a link as read (`read`). Hidden records are listed at
+`#/hidden`. Each write has Undo, which adds claims and deletes nothing.
+
 ## Develop handlers
 
 Name a folder of [handlers](../HANDLERS.md) when you start the dev server:

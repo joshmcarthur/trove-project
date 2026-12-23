@@ -1,14 +1,20 @@
-/** What an action writes, and what Undo writes back. See HANDLERS.md. */
+/** What an action or an edit writes, and what Undo writes back. See HANDLERS.md. */
 import type { Attrs, ClaimType } from '../perkeep/types';
 import { dayKey } from './days';
 
-/** One attribute an action sets. */
+/** One attribute, or one value of it, that a write changes. */
 export interface Change {
   attr: string;
   /** The value it had. Absent when it had none. */
   before?: string;
-  after: string;
+  /** Absent when the value is removed. */
+  after?: string;
+  /** Only this value is added or removed. Other values are left alone. */
+  one?: boolean;
 }
+
+/** What the record view writes. An empty string in `set` removes the attribute. */
+export type Edit = { set: Record<string, string> } | { addTag: string } | { removeTag: string };
 
 export interface Write {
   type: ClaimType;
@@ -50,27 +56,69 @@ export function resolveSet(set: unknown, now: Date): Record<string, string> {
 
 const valuesOf = (attrs: Attrs, attr: string) => (Object.hasOwn(attrs, attr) ? (attrs[attr] ?? []) : []);
 
-/** `attrs` is the record as it is now. One value cannot stand in for several. */
+/** One value cannot stand in for several. */
+function single(attrs: Attrs, attr: string): string | undefined {
+  const values = valuesOf(attrs, attr);
+  if (values.length > 1) throw new Refused(`${attr} has several values`);
+  return values[0];
+}
+
+/** `attrs` is the record as it is now. */
 export function planSet(attrs: Attrs, set: Record<string, string>): Change[] {
-  return Object.entries(set).map(([attr, after]) => {
-    const values = valuesOf(attrs, attr);
-    if (values.length > 1) throw new Refused(`${attr} has several values`);
-    return { attr, before: values[0], after };
-  });
+  return Object.entries(set).map(([attr, after]) => ({ attr, before: single(attrs, attr), after }));
+}
+
+/** Only what differs from the record as it is now. */
+export function planEdit(attrs: Attrs, edit: Edit): Change[] {
+  if ('set' in edit) {
+    return Object.entries(edit.set)
+      .map(([attr, value]) => ({ attr, before: single(attrs, attr), after: value || undefined }))
+      .filter(({ before, after }) => before !== after);
+  }
+  const adding = 'addTag' in edit;
+  // A tag to remove is matched as it is stored.
+  const tag = adding ? edit.addTag.trim() : edit.removeTag;
+  if (!tag) throw new Refused('a tag needs a name');
+  if (valuesOf(attrs, 'tag').includes(tag) === adding) return [];
+  return [{ attr: 'tag', [adding ? 'after' : 'before']: tag, one: true }];
+}
+
+/** The claim that makes a change. */
+export function writeOf({ attr, before, after, one }: Change): Write {
+  if (after === undefined) return { type: 'del-attribute', attr, ...(one ? { value: before } : {}) };
+  return { type: one ? 'add-attribute' : 'set-attribute', attr, value: after };
+}
+
+/** The change that puts a change back. */
+export const inverse = ({ before, after, ...change }: Change): Change => ({ ...change, before: after, after: before });
+
+/** Whether the record still has what the change left. */
+function holds(attrs: Attrs, { attr, before, after, one }: Change): boolean {
+  const values = valuesOf(attrs, attr);
+  if (one) return after === undefined ? !values.includes(before!) : values.includes(after);
+  return after === undefined ? !values.length : values.length === 1 && values[0] === after;
 }
 
 /** Restores every change, or nothing when a value has changed since. */
 export function planUndo(attrs: Attrs, changes: readonly Change[]): Write[] {
-  return changes.map(({ attr, before, after }) => {
-    const values = valuesOf(attrs, attr);
-    if (values.length !== 1 || values[0] !== after) {
-      throw new Refused(`${attr} has changed since, so nothing was undone`);
-    }
-    return before === undefined
-      ? { type: 'del-attribute', attr }
-      : { type: 'set-attribute', attr, value: before };
+  return changes.map((change) => {
+    if (!holds(attrs, change)) throw new Refused(`${change.attr} has changed since, so nothing was undone`);
+    return writeOf(inverse(change));
   });
 }
+
+const short = (value: string) => (value.length > 80 ? `${value.slice(0, 80)}…` : value);
+
+function saidOne({ attr, before, after, one }: Change): string {
+  if (one) return `${attr} “${short(after ?? before!)}” ${after === undefined ? 'removed' : 'added'}`;
+  if (attr === 'camliDefVis' && after === 'hide') return 'hidden';
+  if (attr === 'camliDefVis' && after === undefined) return 'visible again';
+  const name = attr === 'description' ? 'caption' : attr;
+  return after === undefined ? `${name} removed` : `${name} = ${short(after)}`;
+}
+
+/** What was written, in words. */
+export const said = (changes: readonly Change[]) => changes.map(saidOne).join(', ');
 
 /** Claim dates that follow every claim there is, even when this clock is behind. */
 export function claimDates(claims: readonly { date: string }[], now: Date, count: number): Date[] {

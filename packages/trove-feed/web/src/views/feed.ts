@@ -6,6 +6,7 @@ import type { AppApi, Item } from '../handlers/contract';
 import { card, cardStyles, opens, tile, titleOf } from '../handlers/parts';
 import type { Registry } from '../handlers/registry';
 import { type Entry, groupDays } from '../model/days';
+import { isHidden } from '../model/item';
 import { printRoute, type Search } from '../model/route';
 import { constraintFor } from '../model/search';
 import type { RecordStore, Records } from '../model/store';
@@ -16,7 +17,7 @@ const QUERY: SearchQuery = {
   limit: 50,
 };
 
-class Feed extends LitElement {
+export class Feed extends LitElement {
   static properties = {
     store: { attribute: false },
     api: { attribute: false },
@@ -75,7 +76,22 @@ class Feed extends LitElement {
     super.disconnectedCallback();
   }
 
-  private readonly isPhoto = (item: Item) => {
+  /** What the list asks Perkeep for. */
+  protected constraint(): object {
+    return constraintFor(this.search);
+  }
+
+  /** Whether a loaded record is still shown. A write can hide it, and Undo show it. */
+  protected lists(item: Item): boolean {
+    return !isHidden(item);
+  }
+
+  private get visible(): Item[] {
+    return this.items.filter((item) => this.lists(item));
+  }
+
+  /** Whether the photos of one day share a card. */
+  protected readonly groups = (item: Item): boolean => {
     const handler = this.registry.pick(item);
     return !!handler?.builtin && handler.manifest.id === 'photo';
   };
@@ -90,10 +106,11 @@ class Feed extends LitElement {
    */
   private async add(ref: string): Promise<void> {
     const search = this.searches;
-    if (this.dates.has(ref) || !(await this.store.matches(this.query.constraint!, ref))) return;
     const item = this.store.records.get(ref);
+    if (!item || !this.lists(item) || this.dates.has(ref)) return;
+    if (!(await this.store.matches(this.query.constraint!, ref))) return;
     // A newer search finds it itself.
-    if (search !== this.searches || !item || this.dates.has(ref)) return;
+    if (search !== this.searches || this.dates.has(ref)) return;
     const time = (date?: string) => (date ? Date.parse(date) : -Infinity);
     const dates = [...this.dates];
     let at = dates.findIndex(([, date]) => time(date) <= time(item.date));
@@ -114,7 +131,7 @@ class Feed extends LitElement {
     const address = printRoute({ view: 'feed', ...this.search });
     if (address === this.shown) return;
     this.shown = address;
-    this.query = { ...QUERY, constraint: constraintFor(this.search) };
+    this.query = { ...QUERY, constraint: this.constraint() };
     this.searches++;
     this.dates = new Map();
     this.next = undefined;
@@ -125,7 +142,7 @@ class Feed extends LitElement {
   protected updated(changed: Map<string, unknown>) {
     // The photo viewer moves through these.
     if (changed.has('dates') || changed.has('records')) {
-      this.dispatchEvent(new CustomEvent('pk-photos', { detail: this.items.filter(this.isPhoto) }));
+      this.dispatchEvent(new CustomEvent('pk-photos', { detail: this.visible.filter(this.groups) }));
     }
     // Observing again reports a button that is still in view after a page.
     this.observer?.disconnect();
@@ -180,7 +197,7 @@ class Feed extends LitElement {
     );
   }
 
-  private entry(entry: Entry) {
+  protected entry(entry: Entry): unknown {
     if (entry.photos) return this.photos(entry.items);
     return html`<pk-handler
       .api=${this.api}
@@ -198,13 +215,16 @@ class Feed extends LitElement {
     }
     if (this.loading) return html`<p role="status">Loading…</p>`;
     if (this.next) return html`<button class="more" @click=${() => this.load()}>Load more</button>`;
-    if (this.items.length) return nothing;
+    return this.visible.length ? nothing : this.empty();
+  }
+
+  protected empty() {
     if (!this.search.q && this.search.chip === 'all') return html`<p>Nothing here yet.</p>`;
     return html`<p role="status">Nothing matches. The text inside files is not searchable.</p>`;
   }
 
   render() {
-    const days = groupDays(this.items, this.isPhoto, new Date(), ({ ref }) => this.dates.get(ref));
+    const days = groupDays(this.visible, this.groups, new Date(), ({ ref }) => this.dates.get(ref));
     return html`${days.map(
       (day) => html`<section>
         <h2>${day.label}</h2>
