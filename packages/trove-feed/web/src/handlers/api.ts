@@ -15,7 +15,7 @@ function plainText(html: string): string {
 export function createApi(
   client: PerkeepClient,
   lookup: (ref: string) => Item | undefined,
-  writes: Pick<AppApi, 'write' | 'edit'>,
+  writes: Pick<AppApi, 'write' | 'edit' | 'batch'>,
 ): AppApi {
   const { uiRoot } = client.config;
   const url = (kind: string, ref: string, name = 'file') =>

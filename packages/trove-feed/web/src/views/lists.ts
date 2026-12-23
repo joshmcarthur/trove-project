@@ -7,7 +7,7 @@ import { css, html, nothing } from 'lit';
 import type { Item } from '../handlers/contract';
 import { tile, titleOf } from '../handlers/parts';
 import type { Entry } from '../model/days';
-import { isHidden, toItem } from '../model/item';
+import { isHidden } from '../model/item';
 import {
   IMPORTANT,
   SETS,
@@ -20,8 +20,7 @@ import {
 } from '../model/queries';
 import { printRoute } from '../model/route';
 import { constraintFor } from '../model/search';
-import { changeEvent } from './edit';
-import { Feed, QUERY } from './feed';
+import { Feed } from './feed';
 
 /** A list that the search field and the chips do not change. */
 class List extends Feed {
@@ -57,7 +56,7 @@ class PhotoGrid extends List {
   }
 
   render() {
-    const months = groupMonths(this.visible);
+    const months = groupMonths(this.visible, this.dateOf);
     return html`<h1>Photos</h1>
       ${this.tools()}
       <div class="columns">
@@ -73,7 +72,7 @@ class PhotoGrid extends List {
             ({ key, label, items }) => html`<section id=${`m${key}`}>
               <h2>${label}</h2>
               <div class="picks">
-                ${items.map((item) => (this.selects ? this.pickTile(item) : tile(this.api!, item, 300)))}
+                ${items.map((item) => (this.selects ? this.pickTile(item) : tile(this.api, item, 300)))}
               </div>
             </section>`,
           )}
@@ -225,18 +224,23 @@ class SetView extends List {
   static properties = {
     ...Feed.properties,
     record: { attribute: false },
-    set: { state: true },
     count: { state: true },
   };
 
   /** The set's ref. */
   declare record: string;
-  /** Absent until it is read. */
-  declare private set?: Item;
   declare private count?: number;
+  private recount?: () => Promise<void>;
+  /** The members last drawn, to see which ones an Undo puts back. */
+  private known?: readonly string[];
 
   protected constraint() {
     return membersOf(this.record);
+  }
+
+  /** Absent until it is read. */
+  private get set(): Item | undefined {
+    return this.records.get(this.record);
   }
 
   private get members(): readonly string[] | undefined {
@@ -249,43 +253,38 @@ class SetView extends List {
 
   protected willUpdate(changed: Map<string, unknown>) {
     super.willUpdate(changed);
-    if (changed.has('client')) void this.read().catch((error) => console.warn('could not read the set', error));
+    if (changed.has('store')) {
+      this.recount = this.store.counter(this.constraint(), (count) => (this.count = count));
+      void this.recount();
+      this.store.read(this.record).catch((error) => console.warn('could not read the set', error));
+    }
+    // Hiding a member changes the count too.
+    const { written } = this;
+    if (changed.has('written') && written.some((ref) => ref === this.record || this.members?.includes(ref))) {
+      void this.recount?.();
+    }
+    const { known, members } = this;
+    this.known = members;
+    for (const ref of (known && members?.filter((member) => !known.includes(member))) ?? []) {
+      this.add(ref).catch((error) => console.warn('could not add a record to the set', error));
+    }
   }
 
-  /** The set itself, and how many of its members are not hidden. */
-  private async read() {
-    const meta = await this.client.describe(this.record, { rules: QUERY.describe!.rules });
-    this.set = toItem(this.record, meta);
-    const found = await this.client.query({ constraint: this.constraint(), limit: -1 });
-    this.count = found.refs.length;
-  }
-
-  async refresh(ref: string) {
-    if (ref !== this.record) {
-      await super.refresh(ref);
-      // Hiding a member changes the count.
-      if (this.members?.includes(ref)) await this.read();
-      return;
-    }
-    const before = this.members ?? [];
-    await this.read();
-    // A member that Undo put back was dropped, or never loaded.
-    for (const member of this.members ?? []) {
-      if (!before.includes(member)) await super.refresh(member);
-    }
+  private takeOut(ref: string) {
+    // The app says why it failed.
+    this.api.edit(this.record, { removeMember: ref }).catch(() => {});
   }
 
   protected entry(entry: Entry) {
     if (entry.photos || this.selects) return super.entry(entry);
     const { ref } = entry.item;
-    const edit = { removeMember: ref };
     return html`<div>
       ${super.entry(entry)}
       <button
         type="button"
         class="action"
         aria-label=${`Remove ${titleOf(entry.item)} from the set`}
-        @click=${(event: Event) => event.currentTarget!.dispatchEvent(changeEvent({ ref: this.record, edit }))}
+        @click=${() => this.takeOut(ref)}
       >
         Remove from set
       </button>
@@ -355,14 +354,14 @@ class Shelf extends List {
   }
 
   protected lists(item: Item) {
-    return !isHidden(item) && SHELVES[this.kind].keeps(item);
+    return !isHidden(item) && SHELVES[this.kind].keeps({ ...item, date: this.dateOf(item) });
   }
 
   render() {
     if (!this.visible.length) return nothing;
     return html`<section aria-label=${SHELVES[this.kind].title}>
       <h2>${SHELVES[this.kind].title}</h2>
-      <div class="shelf">${this.visible.map((item) => tile(this.api!, item, 300))}</div>
+      <div class="shelf">${this.visible.map((item) => tile(this.api, item, 300))}</div>
     </section>`;
   }
 

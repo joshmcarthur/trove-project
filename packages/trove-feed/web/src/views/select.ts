@@ -4,24 +4,16 @@
  */
 import { LitElement, css, html, nothing } from 'lit';
 
-import { countOf } from '../model/changes';
-import { toItem } from '../model/item';
-import { SETS } from '../model/queries';
-import type { PerkeepClient } from '../perkeep/client';
+import { type Batch, countOf } from '../model/changes';
+import type { RecordStore } from '../model/store';
 
-export type PkBarDetail =
-  | { tag: string }
-  /** An existing set, with its name for the message. */
-  | { set: string; name: string }
-  | { newSet: string }
-  | { download: true }
-  | { cancel: true };
+export type PkBarDetail = Batch | { cancel: true };
 
 const typed = (event: Event) => (event.target as HTMLInputElement).value;
 
 class SelectBar extends LitElement {
   static properties = {
-    client: { attribute: false },
+    store: { attribute: false },
     count: { attribute: false },
     saving: { attribute: false },
     open: { state: true },
@@ -31,7 +23,7 @@ class SelectBar extends LitElement {
     text: { state: true },
   };
 
-  declare client: PerkeepClient;
+  declare store: RecordStore;
   declare count: number;
   declare saving: boolean;
   declare private open: '' | 'tag' | 'set';
@@ -64,8 +56,7 @@ class SelectBar extends LitElement {
   private async loadSets() {
     this.error = '';
     try {
-      const page = await this.client.query({ constraint: SETS, sort: '-created', limit: 200, describe: {} });
-      this.sets = page.refs.map((ref) => ({ ref, name: toItem(ref, page.meta)?.title ?? 'Untitled' }));
+      this.sets = await this.store.sets();
     } catch (error) {
       console.warn('could not list the sets', error);
       this.error = 'Could not list your sets.';

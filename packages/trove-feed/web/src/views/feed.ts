@@ -15,21 +15,7 @@ import type { SearchQuery } from '../perkeep/types';
 
 import type { PkBarDetail } from './select';
 
-export interface PkBatchDetail {
-  /** The selected records, in the order shown. */
-  items: Item[];
-  action: PkBarDetail;
-  /** Called after it, with whether everything was done. */
-  done: (saved: boolean) => void;
-}
-
-declare global {
-  interface HTMLElementEventMap {
-    'pk-batch': CustomEvent<PkBatchDetail>;
-  }
-}
-
-export const QUERY: SearchQuery = {
+const QUERY: SearchQuery = {
   sort: '-created',
   limit: 50,
 };
@@ -91,8 +77,6 @@ export class Feed extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    // The app refreshes every list after a write.
-    this.setAttribute('data-list', '');
     this.observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting) && this.next && !this.error) void this.load();
@@ -126,6 +110,10 @@ export class Feed extends LitElement {
     return !!handler?.builtin && handler.manifest.id === 'photo';
   };
 
+  /** The date a record was loaded with, or its own before it is in the list. */
+  protected readonly dateOf = (item: Item): string | undefined =>
+    this.dates.has(item.ref) ? this.dates.get(item.ref) : item.date;
+
   /** What the photo viewer moves through. */
   protected photoItems(): Item[] {
     return this.visible.filter(this.groups);
@@ -147,30 +135,31 @@ export class Feed extends LitElement {
     return this.visible.filter(({ ref }) => this.picked.has(ref));
   }
 
-  private bar({ detail: action }: CustomEvent<PkBarDetail>): void {
+  private async bar({ detail: action }: CustomEvent<PkBarDetail>): Promise<void> {
     if ('cancel' in action) {
       this.selecting = false;
       return;
     }
     const items = this.chosen;
     if (!items.length || this.saving) return;
-    const download = 'download' in action;
-    // A download writes nothing, and keeps the selection.
-    if (!download) this.saving = true;
-    const done = (saved: boolean) => {
-      if (download) return;
+    // The app says why it failed. The selection stays for another try.
+    if ('download' in action) return void this.api.batch(items, action).catch(() => {});
+    this.saving = true;
+    try {
+      await this.api.batch(items, action);
+      this.selecting = false;
+    } catch {
+      // As above.
+    } finally {
       this.saving = false;
-      if (saved) this.selecting = false;
-    };
-    const detail = { items, action, done };
-    this.dispatchEvent(new CustomEvent('pk-batch', { detail, bubbles: true, composed: true }));
+    }
   }
 
   protected tools() {
     if (!this.selectable) return nothing;
     if (this.selecting) {
       return html`<pk-select-bar
-        .client=${this.client}
+        .store=${this.store}
         .count=${this.chosen.length}
         .saving=${this.saving}
         @pk-bar=${this.bar}
@@ -183,7 +172,7 @@ export class Feed extends LitElement {
 
   /** A square that selects a record, where a tile would open it. */
   protected pickTile(item: Item, px = 300) {
-    const src = this.api!.thumbnailUrl(item, px);
+    const src = this.api.thumbnailUrl(item, px);
     const picked = this.picked.has(item.ref);
     return html`<button
       class="tile pick"
@@ -201,7 +190,7 @@ export class Feed extends LitElement {
     return this.selecting;
   }
 
-  private get items(): Item[] {
+  protected get items(): Item[] {
     return [...this.dates.keys()].map((ref) => this.records.get(ref)).filter((item) => item !== undefined);
   }
 
@@ -209,7 +198,7 @@ export class Feed extends LitElement {
    * Puts a record in its place, when the search shown has it. One older than
    * every loaded record comes with its page.
    */
-  private async add(ref: string): Promise<void> {
+  protected async add(ref: string): Promise<void> {
     const search = this.searches;
     const item = this.store.records.get(ref);
     if (!item || !this.lists(item) || this.dates.has(ref)) return;
@@ -227,14 +216,14 @@ export class Feed extends LitElement {
   }
 
   protected willUpdate(changed: Map<string, unknown>) {
-    if (changed.has('written')) {
-      for (const ref of this.written) {
+    const address = printRoute({ view: 'feed', ...this.search });
+    if (address === this.shown) {
+      for (const ref of changed.has('written') ? this.written : []) {
         this.add(ref).catch((error) => console.warn('could not add a record to the feed', error));
       }
+      return;
     }
-    if (!changed.has('search')) return;
-    const address = printRoute({ view: 'feed', ...this.search });
-    if (address === this.shown) return;
+    // A new search finds what was just written.
     this.shown = address;
     this.selecting = false;
     this.query = { ...QUERY, constraint: this.constraint() };
@@ -256,7 +245,7 @@ export class Feed extends LitElement {
     if (more && !this.loading) this.observer?.observe(more);
   }
 
-  protected async load(): Promise<void> {
+  private async load(): Promise<void> {
     if (this.loading) return;
     this.loading = true;
     this.error = '';
@@ -344,7 +333,7 @@ export class Feed extends LitElement {
   }
 
   render(): unknown {
-    const days = groupDays(this.visible, this.groups, new Date(), ({ ref }) => this.dates.get(ref));
+    const days = groupDays(this.visible, this.groups, new Date(), this.dateOf);
     return html`${this.tools()}${days.map(
       (day) => html`<section>
         <h2>${day.label}</h2>

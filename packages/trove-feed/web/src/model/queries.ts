@@ -65,11 +65,12 @@ export interface Month {
   items: Item[];
 }
 
-/** Items by local month, keeping the order in which months and items come. */
-export function groupMonths(items: readonly Item[]): Month[] {
+/** Items by local month of `dateOf`, keeping the order in which months and items come. */
+export function groupMonths(items: readonly Item[], dateOf: (item: Item) => string | undefined): Month[] {
   const months = new Map<string, Month>();
   for (const item of items) {
-    const date = item.date ? new Date(item.date) : undefined;
+    const day = dateOf(item);
+    const date = day ? new Date(day) : undefined;
     const known = date && !Number.isNaN(date.getTime()) ? date : undefined;
     const key = known ? dayKey(known).slice(0, 7) : '';
     let month = months.get(key);

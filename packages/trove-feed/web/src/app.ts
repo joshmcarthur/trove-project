@@ -14,12 +14,12 @@ import type { AppApi, Item, PkOpenDetail } from './handlers/contract';
 import { loadRegistry } from './handlers/load';
 import type { Registry } from './handlers/registry';
 import { titleOf } from './handlers/parts';
-import { type Change, countOf, inverse, said } from './model/changes';
+import { type Batch, type Change, countOf, inverse, said } from './model/changes';
 import { UNSORTED, zipFiles } from './model/queries';
 import { dayKey, formatDate } from './model/days';
 import { isBlobRef, parseRoute, printRoute, type FeedRoute, type Route } from './model/route';
 import { constraintFor } from './model/search';
-import { type Records, RecordStore, type Saved } from './model/store';
+import { type Entries, type Records, RecordStore, type Saved } from './model/store';
 import { PerkeepClient, PerkeepError } from './perkeep/client';
 import { WriteError } from './perkeep/write';
 import type { PkSavedDetail } from './views/compose';
@@ -36,7 +36,7 @@ function focused(): HTMLElement | undefined {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** What to add when a write was saved, but the page may not show it. */
-const late = ({ current }: Saved) => (current ? '' : '. Reload the page to see it.');
+const late = ({ current }: Pick<Saved, 'current'>) => (current ? '' : '. Reload the page to see it.');
 
 /** A view that a record is opened from. */
 type ListRoute = Exclude<Route, { view: 'item' | 'bad' }>;
@@ -47,8 +47,6 @@ const NAV = [
   ['sets', 'Sets'],
   ['unsorted', 'Unsorted'],
 ] as const;
-
-const unwritten = (error: unknown) => said((error as WriteError).unwritten);
 
 /** A few names, so that a message stays short. */
 const names = (items: readonly Item[]) => {
@@ -107,6 +105,8 @@ class App extends LitElement {
   private registry?: Registry;
   private store?: RecordStore;
   private api?: AppApi;
+  /** Counts the unsorted records again. */
+  private recount?: () => Promise<void>;
 
   constructor() {
     super();
@@ -143,7 +143,7 @@ class App extends LitElement {
     const searched = route.view === 'feed' && printRoute(route) !== printRoute(this.feed);
     if (route.view === 'feed') this.feed = route;
     if (route.view !== 'item' && route.view !== 'bad') this.list = route;
-    if (route.view !== 'item') void this.recount();
+    if (route.view !== 'item') void this.recount?.();
     await this.updateComplete;
     // A new search starts at its top, and leaves the focus where the user is.
     if (route.view === 'item' || route.view === 'bad' || searched) return window.scrollTo(0, 0);
@@ -173,26 +173,23 @@ class App extends LitElement {
       const store = new RecordStore(
         client,
         (records) => (this.records = records),
-        (ref) => (this.written = [ref]),
+        (ref) => {
+          this.written = [ref];
+          void this.recount?.();
+        },
       );
+      this.recount = store.counter(UNSORTED, (count) => (this.unsorted = count));
       this.registry = registry;
       this.store = store;
       this.api = createApi(client, (ref) => store.records.get(ref), {
         write: (ref, set) => this.report(ref, () => store.write(ref, set)),
         edit: (ref, edit) => this.report(ref, () => store.edit(ref, edit)),
+        batch: this.batch,
       });
       this.client = client;
       void this.recount();
     } catch (error) {
       this.error = error;
-    }
-  }
-
-  private async recount() {
-    try {
-      this.unsorted = (await this.client?.query({ constraint: UNSORTED, limit: -1 }))?.refs.length;
-    } catch (error) {
-      console.warn('could not count the unsorted records', error);
     }
   }
 
@@ -224,8 +221,6 @@ class App extends LitElement {
     if (unknown) text.push('Reload the page to see it.');
     if ([...links.keys()].some((label) => label !== 'Open')) text.push('Dated:');
     this.notice = { text: text.join(' '), links: [...links].map(([label, href]) => ({ label, href })) };
-    // The other lists on the page may have them too.
-    await this.reload(refs, 'pk-feed');
   }
 
   /** New set starts in the feed, since a set is made of records. */
@@ -239,6 +234,94 @@ class App extends LitElement {
     feed.startSelecting();
   }
 
+  private readonly batch = async (items: readonly Item[], batch: Batch): Promise<void> => {
+    const refs = items.map((item) => item.ref);
+    if ('download' in batch) return this.download(items);
+    if ('tag' in batch) return this.tagAll(items, batch.tag);
+    if ('newSet' in batch) return this.makeSet(refs, batch.newSet);
+    // A set cannot hold itself.
+    const addMembers = refs.filter((ref) => ref !== batch.set);
+    return this.report(batch.set, () => this.store!.edit(batch.set, { addMembers }));
+  };
+
+  private download(items: readonly Item[]) {
+    const { files, without } = zipFiles(items);
+    const skipped = without.length ? ` Skipped, with no file: ${names(without)}.` : '';
+    if (files.length) postZip(this.client!.config.uiRoot, files);
+    this.notice = {
+      text: files.length ? `Downloading ${countOf(files.length, 'file')}.${skipped}` : `Nothing to download.${skipped}`,
+    };
+  }
+
+  private async tagAll(items: readonly Item[], tag: string) {
+    this.notice = { text: 'Saving…' };
+    const result = await this.store!.editAll(items.map((item) => item.ref), { addTag: tag });
+    const { saved, failed } = result;
+    const text = saved.length ? [`Saved: tag “${tag.trim()}” added to ${countOf(saved.length)}`] : [];
+    if (failed.length) {
+      const not = items.filter((item) => failed.some(({ ref }) => ref === item.ref));
+      text.push(`Not saved for ${names(not)}. ${message(failed[0]!.error)}`);
+    }
+    this.notice = {
+      text: text.length ? `${text.join('. ')}${late(result)}` : 'Nothing to change.',
+      error: failed.length > 0,
+      undo: saved.length ? () => this.undoAll(saved) : undefined,
+    };
+    if (failed.length) throw failed[0]!.error;
+  }
+
+  private async undoAll(entries: Entries) {
+    this.notice = { text: 'Undoing…' };
+    const result = await this.store!.undoAll(entries);
+    const { failed } = result;
+    const done = entries.length - failed.length;
+    // A refused Undo stays refused. One that did not get through can run again.
+    const again = failed.filter(({ error }) => error instanceof WriteError).map(({ entry }) => entry);
+    this.notice = failed.length
+      ? {
+          text: `Undone for ${done} of ${countOf(entries.length)}. ${message(failed[0]!.error)}`,
+          error: true,
+          undo: again.length ? () => this.undoAll(again) : undefined,
+        }
+      : { text: `Undone for ${countOf(entries.length)}${late(result)}` };
+  }
+
+  /** Undo hides the new set, since no claim removes a record. */
+  private async makeSet(refs: readonly string[], newName: string) {
+    this.notice = { text: 'Saving…' };
+    const name = newName.trim();
+    let set: string;
+    try {
+      set = await this.store!.createSet(name);
+    } catch (error) {
+      this.notice = { text: `Not saved. ${message(error)}`, error: true };
+      throw error;
+    }
+    // From here a second try would make a second set, so this does not reject.
+    const made = {
+      links: [{ label: 'Open set', href: printRoute({ view: 'set', ref: set }) }],
+      undo: () => this.hideSet(set, name),
+    };
+    try {
+      const saved = await this.store!.edit(set, { addMembers: refs });
+      this.notice = { ...made, text: `Saved: set “${name}” with ${countOf(refs.length)}${late(saved)}` };
+    } catch (error) {
+      const added = error instanceof WriteError ? error.written.length : 0;
+      const text = `Only part was saved: set “${name}” with ${added} of ${countOf(refs.length)}. ${message(error)}`;
+      this.notice = { ...made, text, error: true };
+    }
+  }
+
+  private async hideSet(ref: string, name: string) {
+    this.notice = { text: 'Undoing…' };
+    try {
+      const saved = await this.store!.edit(ref, { set: { camliDefVis: 'hide' } });
+      this.notice = { text: `Undone: the set “${name}” is hidden${late(saved)}` };
+    } catch (error) {
+      this.notice = { text: `Not undone. ${message(error)}`, error: true, undo: () => this.hideSet(ref, name) };
+    }
+  }
+
   /** Says what a write saved, with Undo. Rejects when any of it was not. */
   private async report(ref: string, write: () => Promise<Saved>): Promise<void> {
     this.notice = { text: 'Saving…' };
@@ -248,10 +331,10 @@ class App extends LitElement {
         ? { text: `Saved: ${said(saved.changes)}${late(saved)}`, undo: () => this.undo(ref, saved.changes) }
         : { text: 'Nothing to change.' };
     } catch (error) {
-      const written = error instanceof WriteError ? error.written : [];
+      const { written, unwritten } = error instanceof WriteError ? error : { written: [], unwritten: [] };
       this.notice = written.length
         ? {
-            text: `Only part was saved: ${said(written)}. ${message(error)}`,
+            text: `Only part was saved: ${said(written)}. Not saved: ${said(unwritten)}. ${message(error)}`,
             error: true,
             undo: () => this.undo(ref, written),
           }
@@ -274,7 +357,6 @@ class App extends LitElement {
         undo: again ? () => this.undo(ref, changes) : undefined,
       };
     }
-    await this.recount();
   }
 
   static styles = css`
@@ -386,36 +468,56 @@ class App extends LitElement {
     return (event: CustomEvent<Item[]>) => (this.photos = { ...this.photos, [view]: event.detail });
   }
 
-  private other(client: PerkeepClient, list: ListRoute) {
-    const registry = this.registry;
+  private other(list: ListRoute) {
     switch (list.view) {
       case 'hidden':
-        return html`<pk-hidden .client=${client} .registry=${registry}></pk-hidden>`;
+        return html`<pk-hidden
+          .store=${this.store}
+          .api=${this.api}
+          .records=${this.records}
+          .written=${this.written}
+          .registry=${this.registry}
+        ></pk-hidden>`;
       case 'photos':
         return html`<pk-photo-grid
           selectable
-          .client=${client}
-          .registry=${registry}
+          .store=${this.store}
+          .api=${this.api}
+          .records=${this.records}
+          .written=${this.written}
+          .registry=${this.registry}
           @pk-photos=${this.seen('photos')}
         ></pk-photo-grid>`;
       case 'unsorted':
         return html`<pk-unsorted
           selectable
-          .client=${client}
-          .registry=${registry}
+          .store=${this.store}
+          .api=${this.api}
+          .records=${this.records}
+          .written=${this.written}
+          .registry=${this.registry}
           .count=${this.unsorted}
           @pk-photos=${this.seen('unsorted')}
         ></pk-unsorted>`;
       case 'sets':
-        return html`<pk-sets .client=${client} .registry=${registry}></pk-sets>`;
+        return html`<pk-sets
+          .store=${this.store}
+          .api=${this.api}
+          .records=${this.records}
+          .written=${this.written}
+          .registry=${this.registry}
+        ></pk-sets>`;
       case 'set':
         // Another set is another list.
         return keyed(
           list.ref,
           html`<pk-set-view
             selectable
-            .client=${client}
-            .registry=${registry}
+            .store=${this.store}
+            .api=${this.api}
+            .records=${this.records}
+            .written=${this.written}
+            .registry=${this.registry}
             .record=${list.ref}
             @pk-photos=${this.seen('set')}
           ></pk-set-view>`,
@@ -452,7 +554,10 @@ class App extends LitElement {
             (kind) => html`<pk-shelf
               ?hidden=${!plain}
               .kind=${kind}
-              .client=${client}
+              .store=${this.store}
+              .api=${this.api}
+              .records=${this.records}
+              .written=${this.written}
               .registry=${this.registry}
             ></pk-shelf>`,
           )}
@@ -467,7 +572,7 @@ class App extends LitElement {
             @pk-photos=${this.seen('feed')}
           ></pk-feed>
         </div>
-        <div ?hidden=${item}>${this.other(client, list)}</div>
+        <div ?hidden=${item}>${this.other(list)}</div>
         ${route.view === 'item'
           ? html`<pk-detail
               .client=${client}
@@ -511,7 +616,6 @@ class App extends LitElement {
       <main
         class=${this.route.view === 'item' || this.route.view === 'photos' ? 'wide' : ''}
         @pk-open=${this.open}
-        @pk-batch=${this.batch}
         @pk-new-set=${this.newSet}
       >
         ${this.content()}

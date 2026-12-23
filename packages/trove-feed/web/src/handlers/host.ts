@@ -49,7 +49,7 @@ class Host extends HTMLElement {
   }
 
   /** The api for this record's elements. They can write to no other record with it. */
-  private bind({ write, edit: _, ...api }: AppApi, ref: string): HandlerApi {
+  private bind({ write, edit: _, batch: __, ...api }: AppApi, ref: string): HandlerApi {
     return {
       ...api,
       async set(set) {

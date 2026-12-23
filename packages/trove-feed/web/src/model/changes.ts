@@ -22,6 +22,14 @@ export type Edit =
   | { addMembers: readonly string[] }
   | { removeMember: string };
 
+/** What is done to the selected records. */
+export type Batch =
+  | { tag: string }
+  /** An existing set, with its name for the message. */
+  | { set: string; name: string }
+  | { newSet: string }
+  | { download: true };
+
 export interface Write {
   type: ClaimType;
   attr: string;

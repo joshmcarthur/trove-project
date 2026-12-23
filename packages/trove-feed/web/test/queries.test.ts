@@ -87,7 +87,7 @@ describe('queries', () => {
       item('d', noon(2026, 12, 9).toISOString()),
       item('e', noon(2025, 12, 9).toISOString()),
     ];
-    const months = groupMonths(items);
+    const months = groupMonths(items, ({ date }) => date);
     expect(months.map(({ key }) => key)).toEqual(['2026-12', '2026-11', '', '2025-12']);
     expect(months[0]!.items.map(({ ref }) => ref)).toEqual(['a', 'd']);
     expect(months[0]!.label).toBe('December 2026');
