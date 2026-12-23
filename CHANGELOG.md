@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/joshmcarthur/trove-project/compare/v1.4.0...v1.5.0) (2026-12-23)
+
+
+### Features
+
+* Edit and hide records from the feed ([#395](https://github.com/joshmcarthur/trove-project/issues/395)) ([8d9470c](https://github.com/joshmcarthur/trove-project/commit/8d9470c90a5b87cba373d867477840bbb5df0198))
+* Organise records into sets, with Photos and Unsorted views ([#397](https://github.com/joshmcarthur/trove-project/issues/397)) ([add8f88](https://github.com/joshmcarthur/trove-project/commit/add8f8833b3307b8847b8f91640f7777cc59e3f9))
+
 ## [1.4.0](https://github.com/joshmcarthur/trove-project/compare/v1.3.0...v1.4.0) (2026-12-23)
 
 
