@@ -99,6 +99,35 @@ describe('RecordStore', () => {
     expect(store.records.get('made')?.attrs.camliContent).toEqual(['file']);
   });
 
+  it('edits and undoes many records, past one that fails', async () => {
+    const { store, wrote, client } = setup({ a: {}, bad: {}, b: {} });
+    await store.page({});
+    const { claim } = client;
+    client.claim = async (ref, ...rest) => {
+      if (ref === 'bad') throw new Error('refused');
+      return claim(ref, ...rest);
+    };
+    const { saved, failed, current } = await store.editAll(['a', 'bad', 'b'], { addTag: 'x' });
+    expect([saved.map(({ ref }) => ref), failed.map(({ ref }) => ref), current]).toEqual([['a', 'b'], ['bad'], true]);
+    expect(store.records.get('b')?.attrs.tag).toEqual(['x']);
+    // `a` changes before the Undo, so only `b` is restored.
+    await store.edit('a', { removeTag: 'x' });
+    const undone = await store.undoAll(saved);
+    expect(undone.failed.map(({ entry }) => entry.ref)).toEqual(['a']);
+    expect(store.records.get('b')?.attrs.tag).toBeUndefined();
+    expect(wrote).toEqual(['a', 'bad', 'b', 'a', 'a', 'b']);
+  });
+
+  it('counts once more for all the calls made during a count', async () => {
+    const { store, client } = setup({ a: {}, b: {} });
+    const query = vi.spyOn(client, 'query');
+    const counts: number[] = [];
+    const count = store.counter({}, (found) => counts.push(found));
+    await Promise.all([count(), count(), count()]);
+    await vi.waitFor(() => expect(counts).toEqual([2, 2]));
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
   it('says a write was saved when only the read after it failed', async () => {
     const { store, client, breakReads } = setup({ a: { title: ['old'] } });
     await store.page({});

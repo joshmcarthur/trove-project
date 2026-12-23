@@ -44,10 +44,10 @@ function join(op: 'and' | 'or', [first, ...rest]: Constraint[]): Constraint {
   return { logical: { op, a: join(op, all.slice(0, half)), b: join(op, all.slice(half)) } };
 }
 
-const and = (...of: Constraint[]) => join('and', of);
-const or = (...of: Constraint[]) => join('or', of);
+export const and = (...of: Constraint[]) => join('and', of);
+export const or = (...of: Constraint[]) => join('or', of);
 const not = (a: Constraint) => ({ logical: { op: 'not', a } });
-const has = (attr: string) => ({ permanode: { attr, numValue: { min: 1 } } });
+export const has = (attr: string) => ({ permanode: { attr, numValue: { min: 1 } } });
 const file = (match: object) => ({ permanode: { attr: 'camliContent', valueInSet: { file: match } } });
 const mime = (match: object) => file({ mimeType: match });
 

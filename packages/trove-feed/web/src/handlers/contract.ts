@@ -1,5 +1,5 @@
 /** The handler contract, api 1. HANDLERS.md is its public description. */
-import type { Edit } from '../model/changes';
+import type { Batch, Edit } from '../model/changes';
 
 export type Match = { camliNodeType: string } | { mime: string } | { attr: string };
 
@@ -80,6 +80,8 @@ export interface AppApi extends ReadApi {
   write(ref: string, set: Record<string, string>): Promise<void>;
   /** The same for an edit, which can change what a handler may not. */
   edit(ref: string, edit: Edit): Promise<void>;
+  /** Does one thing with several records. Rejects when it can be tried again. */
+  batch(items: readonly Item[], batch: Batch): Promise<void>;
 }
 
 export type Context = 'card' | 'detail';

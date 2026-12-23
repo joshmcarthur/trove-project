@@ -354,11 +354,12 @@ class Compose extends LitElement {
         position: fixed;
         z-index: 1;
         right: 0;
-        bottom: 0;
+        /* Above the phone's navigation bar. */
+        bottom: var(--app-nav-height, 0px);
         left: 0;
         max-height: 60vh;
         overflow-y: auto;
-        padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+        padding: 8px;
         border-top: 1px solid #ccc;
         background: var(--pk-surface);
       }

@@ -31,8 +31,8 @@ class Toast extends LitElement {
     :host {
       position: fixed;
       right: 16px;
-      /* Above the phone's note bar, when there is one. */
-      bottom: calc(16px + var(--compose-bar-height, 0px));
+      /* Above the phone's note and navigation bars, when there are any. */
+      bottom: calc(16px + var(--compose-bar-height, 0px) + var(--app-nav-height, 0px));
       left: 16px;
       display: flex;
       justify-content: center;
