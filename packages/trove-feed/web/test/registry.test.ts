@@ -28,6 +28,9 @@ describe('pick', () => {
     expect(id(item({}, 'a.txt', 'Text/Plain; charset=utf-8'))).toBe('note');
     expect(id(item({ content: ['<p>x</p>'], ...url }))).toBe('post');
     expect(id(item({ camliMember: ['sha224-m'], content: ['x'] }))).toBe('set');
+    // Perkeep reads a note that starts with a tag as HTML.
+    expect(id(item({}, 'shared-text.txt', 'text/html; charset=utf-8'))).toBe('note');
+    expect(id(item({}, 'page.html', 'text/html'))).toBeUndefined();
     expect(id(item({}, 'a.json', 'application/json'))).toBeUndefined();
   });
 

@@ -21,6 +21,7 @@ class Feed extends LitElement {
     store: { attribute: false },
     api: { attribute: false },
     records: { attribute: false },
+    written: { attribute: false },
     registry: { attribute: false },
     search: { attribute: false },
     dates: { state: true },
@@ -32,6 +33,8 @@ class Feed extends LitElement {
   declare store: RecordStore;
   declare api: AppApi;
   declare records: Records;
+  /** The records just written. One that is not shown is added when the search has it. */
+  declare written: readonly string[];
   declare registry: Registry;
   declare search: Search;
   /**
@@ -81,7 +84,32 @@ class Feed extends LitElement {
     return [...this.dates.keys()].map((ref) => this.records.get(ref)).filter((item) => item !== undefined);
   }
 
+  /**
+   * Puts a record in its place, when the search shown has it. One older than
+   * every loaded record comes with its page.
+   */
+  private async add(ref: string): Promise<void> {
+    const search = this.searches;
+    if (this.dates.has(ref) || !(await this.store.matches(this.query.constraint!, ref))) return;
+    const item = this.store.records.get(ref);
+    // A newer search finds it itself.
+    if (search !== this.searches || !item || this.dates.has(ref)) return;
+    const time = (date?: string) => (date ? Date.parse(date) : -Infinity);
+    const dates = [...this.dates];
+    let at = dates.findIndex(([, date]) => time(date) <= time(item.date));
+    if (at < 0) {
+      if (this.next || this.loading) return;
+      at = dates.length;
+    }
+    this.dates = new Map(dates.toSpliced(at, 0, [ref, item.date]));
+  }
+
   protected willUpdate(changed: Map<string, unknown>) {
+    if (changed.has('written')) {
+      for (const ref of this.written) {
+        this.add(ref).catch((error) => console.warn('could not add a record to the feed', error));
+      }
+    }
     if (!changed.has('search')) return;
     const address = printRoute({ view: 'feed', ...this.search });
     if (address === this.shown) return;

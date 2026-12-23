@@ -4,6 +4,7 @@ import { LitElement, css, html, nothing } from 'lit';
 export interface Notice {
   text: string;
   error?: boolean;
+  links?: { href: string; label: string }[];
   undo?: () => void;
 }
 
@@ -20,6 +21,7 @@ class Toast extends LitElement {
     return html`<div class=${notice ? (notice.error ? 'box error' : 'box') : ''}>
       <span role="status">${notice && !notice.error ? notice.text : ''}</span>
       <span role="alert">${notice?.error ? notice.text : ''}</span>
+      ${notice?.links?.map(({ href, label }) => html`<a href=${href}>${label}</a>`)}
       ${notice?.undo ? html`<button type="button" @click=${notice.undo}>Undo</button>` : nothing}
       ${notice ? html`<button type="button" @click=${() => (this.notice = undefined)}>Dismiss</button>` : nothing}
     </div>`;
@@ -29,7 +31,8 @@ class Toast extends LitElement {
     :host {
       position: fixed;
       right: 16px;
-      bottom: 16px;
+      /* Above the phone's note bar, when there is one. */
+      bottom: calc(16px + var(--compose-bar-height, 0px));
       left: 16px;
       display: flex;
       justify-content: center;
@@ -54,6 +57,12 @@ class Toast extends LitElement {
     }
     span:empty {
       position: absolute;
+    }
+    a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: inherit;
     }
     button {
       min-height: 44px;
