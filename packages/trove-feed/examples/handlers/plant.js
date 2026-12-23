@@ -1,4 +1,5 @@
-// An example handler element: every day a plant was watered. See HANDLERS.md.
+// An example handler element: every day a plant was watered, and a button that
+// writes. See HANDLERS.md.
 
 // The content security policy blocks <style> and style attributes.
 const styles = new CSSStyleSheet();
@@ -8,6 +9,7 @@ styles.replaceSync(`
   ul { margin: 0; padding: 0; list-style: none; }
   li { padding: 0.25rem 0.5rem; background: var(--pk-surface); }
   li + li { margin-top: 2px; }
+  button { min-height: 44px; margin-top: 0.75rem; padding: 0 1rem; font: inherit; }
 `);
 
 function element(tag, text) {
@@ -38,12 +40,20 @@ function waterings(claims) {
 
 class PlantDetail extends HTMLElement {
   #item;
+  // These stay in place when the item changes, so the button keeps its focus.
+  #waterings = document.createElement('div');
+  #repot = element('button', 'Repotted today');
+  #status = document.createElement('p');
   // The app keeps its own card when this rejects.
   updateComplete = Promise.resolve();
 
   constructor() {
     super();
     this.attachShadow({ mode: 'open' }).adoptedStyleSheets = [styles];
+    this.#repot.type = 'button';
+    this.#repot.addEventListener('click', () => this.#repotted());
+    this.#status.setAttribute('role', 'status');
+    this.shadowRoot.append(this.#waterings, this.#repot, this.#status);
   }
 
   set item(item) {
@@ -56,7 +66,19 @@ class PlantDetail extends HTMLElement {
   }
 
   connectedCallback() {
+    this.#repot.hidden = this.api.readOnly;
     this.#refresh();
+  }
+
+  // The app says what was saved, with Undo. This shows only what it is waiting for.
+  async #repotted() {
+    this.#status.textContent = 'Saving…';
+    try {
+      await this.api.set({ repotted: '$today' });
+      this.#status.textContent = '';
+    } catch (error) {
+      this.#status.textContent = `Could not save: ${error.message}`;
+    }
   }
 
   #refresh() {
@@ -70,7 +92,7 @@ class PlantDetail extends HTMLElement {
     const days = waterings(claims);
     const list = document.createElement('ul');
     list.append(...days.map((day) => element('li', day)));
-    this.shadowRoot.replaceChildren(
+    this.#waterings.replaceChildren(
       element('h3', 'Waterings'),
       days.length ? list : element('p', 'No watering recorded yet.'),
     );

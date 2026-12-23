@@ -2,8 +2,8 @@ import './declared';
 import './elements';
 import '../views/actions';
 
-import { type Actions, writeEvent } from '../views/actions';
-import type { Context, HandlerApi, HandlerElement, Item } from './contract';
+import type { Actions } from '../views/actions';
+import type { AppApi, Context, HandlerApi, HandlerElement, Item } from './contract';
 import type { Handler } from './registry';
 
 /**
@@ -12,22 +12,11 @@ import type { Handler } from './registry';
  * card it draws the handler's actions.
  */
 class Host extends HTMLElement {
-  private props: { handler?: Handler; item?: Item; api?: HandlerApi; context: Context } = { context: 'card' };
+  private props: { handler?: Handler; item?: Item; api?: AppApi; context: Context } = { context: 'card' };
   private card?: HandlerElement;
   private element?: HandlerElement;
   private actions?: Actions;
   private queued = false;
-
-  constructor() {
-    super();
-    // An element's pk-set is for this host's item, and goes no further.
-    this.addEventListener('pk-set', (event) => {
-      event.stopPropagation();
-      const { item, api } = this.props;
-      if (!item || api?.readOnly) return;
-      this.dispatchEvent(writeEvent({ ref: item.ref, set: event.detail?.set, label: event.detail?.label }));
-    });
-  }
 
   set handler(handler: Handler | undefined) {
     this.change('handler', handler);
@@ -37,7 +26,7 @@ class Host extends HTMLElement {
     this.change('item', item);
   }
 
-  set api(api: HandlerApi) {
+  set api(api: AppApi) {
     this.change('api', api);
   }
 
@@ -59,6 +48,19 @@ class Host extends HTMLElement {
     });
   }
 
+  /** The api for this record's elements. They can write to no other record with it. */
+  private bind({ write, ...api }: AppApi, ref: string): HandlerApi {
+    return {
+      ...api,
+      async set(set) {
+        if (api.readOnly) throw new Error('A past view cannot be changed.');
+        await write(ref, set);
+        // Lit passes the new item down in microtasks. This runs after them.
+        await new Promise((resolve) => setTimeout(resolve));
+      },
+    };
+  }
+
   private draw(): void {
     const { item, api, context, handler } = this.props;
     if (!item || !api) return;
@@ -75,7 +77,8 @@ class Host extends HTMLElement {
       return;
     }
     const card = document.createElement('pk-declared') as HandlerElement;
-    Object.assign(card, { api, context, item, manifest: handler?.manifest });
+    const bound = this.bind(api, item.ref);
+    Object.assign(card, { api: bound, context, item, manifest: handler?.manifest });
     this.card = card;
     this.element = undefined;
     this.replaceChildren(card);
@@ -88,18 +91,18 @@ class Host extends HTMLElement {
       this.append(this.actions);
     }
     if (handler?.manifest.elements?.[context]) {
-      this.upgrade(card, handler).catch((error) => this.fail(error));
+      this.upgrade(card, handler, bound).catch((error) => this.fail(error));
     }
   }
 
-  private async upgrade(card: HandlerElement, handler: Handler): Promise<void> {
+  private async upgrade(card: HandlerElement, handler: Handler, api: HandlerApi): Promise<void> {
     const { module, elements } = handler.manifest;
     if (module) await import(/* @vite-ignore */ new URL(module, new URL(handler.base!, location.href)).href);
-    const { item, api, context } = this.props;
+    const { item, context } = this.props;
     const Element = customElements.get(elements![context]!);
     if (this.card !== card || !Element) return;
     const element = new Element() as HandlerElement;
-    element.api = api!;
+    element.api = api;
     element.context = context;
     element.item = item!;
     element.style.display = 'none';

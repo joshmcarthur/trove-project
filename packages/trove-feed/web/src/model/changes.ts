@@ -21,7 +21,7 @@ export class Refused extends Error {}
 
 const VARIABLES = ['$today', '$now'];
 
-/** Why `set` may not be written, or nothing. It takes anything: `pk-set` is not checked. */
+/** Why `set` may not be written, or nothing. It takes anything: a handler's `api.set` is not checked. */
 export function setError(set: unknown): string | undefined {
   if (typeof set !== 'object' || set === null || Array.isArray(set)) return 'set is not an object';
   const entries = Object.entries(set);

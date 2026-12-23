@@ -6,7 +6,7 @@ import './views/toast';
 import { LitElement, css, html, nothing } from 'lit';
 
 import { createApi } from './handlers/api';
-import type { HandlerApi, Item, PkOpenDetail } from './handlers/contract';
+import type { AppApi, Item, PkOpenDetail } from './handlers/contract';
 import { loadRegistry } from './handlers/load';
 import type { Registry } from './handlers/registry';
 import type { Change } from './model/changes';
@@ -14,7 +14,6 @@ import { isBlobRef, parseRoute, printRoute, type FeedRoute, type Route } from '.
 import { type Records, RecordStore, type Saved } from './model/store';
 import { PerkeepClient, PerkeepError } from './perkeep/client';
 import { WriteError } from './perkeep/write';
-import type { PkWriteDetail } from './views/actions';
 import type { Notice } from './views/toast';
 
 /** The focused element, through shadow roots. */
@@ -59,7 +58,7 @@ class App extends LitElement {
   private opener?: HTMLElement;
   private registry?: Registry;
   private store?: RecordStore;
-  private api?: HandlerApi;
+  private api?: AppApi;
 
   constructor() {
     super();
@@ -119,14 +118,14 @@ class App extends LitElement {
       const store = new RecordStore(client, (records) => (this.records = records));
       this.registry = registry;
       this.store = store;
-      this.api = createApi(client, (ref) => store.records.get(ref));
+      this.api = createApi(client, (ref) => store.records.get(ref), this.write);
       this.client = client;
     } catch (error) {
       this.error = error;
     }
   }
 
-  private async write({ detail: { ref, set } }: CustomEvent<PkWriteDetail>) {
+  private readonly write: AppApi['write'] = async (ref, set) => {
     this.notice = { text: 'Saving…' };
     try {
       const saved = await this.store!.write(ref, set);
@@ -143,8 +142,9 @@ class App extends LitElement {
             undo: () => this.undo(ref, written),
           }
         : { text: `Not saved. ${message(error)}`, error: true };
+      throw error;
     }
-  }
+  };
 
   private async undo(ref: string, changes: readonly Change[]) {
     this.notice = { text: 'Undoing…' };
@@ -269,7 +269,7 @@ class App extends LitElement {
           ? nothing
           : html`<a href=${printRoute(this.feed)}>Back to feed</a>`}
       </header>
-      <main class=${this.route.view === 'item' ? 'wide' : ''} @pk-open=${this.open} @pk-write=${this.write}>${this.content()}</main>
+      <main class=${this.route.view === 'item' ? 'wide' : ''} @pk-open=${this.open}>${this.content()}</main>
       <pk-toast .notice=${this.notice}></pk-toast>
     `;
   }

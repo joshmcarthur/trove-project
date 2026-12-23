@@ -2,7 +2,7 @@ import '../handlers/host';
 
 import { LitElement, css, html, nothing } from 'lit';
 
-import type { HandlerApi, Item } from '../handlers/contract';
+import type { AppApi, Item } from '../handlers/contract';
 import { card, cardStyles, opens, tile, titleOf } from '../handlers/parts';
 import type { Registry } from '../handlers/registry';
 import { type Entry, groupDays } from '../model/days';
@@ -30,7 +30,7 @@ class Feed extends LitElement {
   };
 
   declare store: RecordStore;
-  declare api: HandlerApi;
+  declare api: AppApi;
   declare records: Records;
   declare registry: Registry;
   declare search: Search;

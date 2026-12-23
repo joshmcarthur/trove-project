@@ -1,23 +1,8 @@
 /** A handler's actions as buttons. The app draws them, not the handler. */
 import { LitElement, css, html, nothing } from 'lit';
 
-import type { Action, HandlerApi, Item, Manifest, PkSetDetail } from '../handlers/contract';
+import type { Action, AppApi, Item, Manifest } from '../handlers/contract';
 import { titleOf } from '../handlers/parts';
-
-export interface PkWriteDetail extends PkSetDetail {
-  ref: string;
-}
-
-declare global {
-  interface HTMLElementEventMap {
-    /** The app's own event: write `set` to the record `ref`. */
-    'pk-write': CustomEvent<PkWriteDetail>;
-  }
-}
-
-export function writeEvent(detail: PkWriteDetail) {
-  return new CustomEvent('pk-write', { detail, bubbles: true, composed: true });
-}
 
 export class Actions extends LitElement {
   static properties = {
@@ -26,12 +11,13 @@ export class Actions extends LitElement {
     manifest: { attribute: false },
   };
 
-  declare api?: HandlerApi;
+  declare api?: AppApi;
   declare item?: Item;
   declare manifest?: Manifest;
 
-  private press({ label, set }: Action) {
-    this.dispatchEvent(writeEvent({ ref: this.item!.ref, set, label }));
+  private press({ set }: Action) {
+    // The app has already said why it failed.
+    this.api!.write(this.item!.ref, set).catch(() => {});
   }
 
   render() {

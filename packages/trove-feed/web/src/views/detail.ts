@@ -7,7 +7,7 @@ import './viewer';
 
 import { LitElement, css, html, nothing } from 'lit';
 
-import type { ClaimRecord, HandlerApi, Item } from '../handlers/contract';
+import type { AppApi, ClaimRecord, Item } from '../handlers/contract';
 import { cardStyles, hidden, safeHref, titleOf } from '../handlers/parts';
 import type { Registry } from '../handlers/registry';
 import { dateTime, formatDate } from '../model/days';
@@ -37,7 +37,7 @@ class Detail extends LitElement {
 
   declare client: PerkeepClient;
   declare store: RecordStore;
-  declare api: HandlerApi;
+  declare api: AppApi;
   declare records: Records;
   declare registry: Registry;
   declare record: string;
@@ -57,7 +57,7 @@ class Detail extends LitElement {
   private loads = 0;
   private reads = 0;
   // One for every past view, so a handler's element is updated in place.
-  private past?: HandlerApi;
+  private past?: AppApi;
   private pastMeta: Meta = {};
 
   private get item(): Item | undefined {
@@ -139,14 +139,14 @@ class Detail extends LitElement {
   }
 
   /** A handler's own detail element takes the place of the preview. */
-  private preview(item: Item, api: HandlerApi) {
+  private preview(item: Item, api: AppApi) {
     const handler = this.registry.pick(item);
     return handler?.manifest.elements?.detail
       ? html`<pk-handler .api=${api} .handler=${handler} .context=${'detail'} .item=${item}></pk-handler>`
       : html`<pk-preview .api=${api} .item=${item} @pk-view=${this.view}></pk-preview>`;
   }
 
-  private original(item: Item, api: HandlerApi) {
+  private original(item: Item, api: AppApi) {
     const url = api.fileUrl(item);
     return url ? html`<p><a class="button" href=${url} download>Download original</a></p>` : nothing;
   }

@@ -105,20 +105,18 @@ The app sets three properties before it connects an element:
   - `plainText(html)`: the text of the HTML.
   - `lookup(ref)`: an item the app has loaded, or `undefined`.
   - `claims(ref)`: `{date, type, attr?, value?}`, oldest first.
+  - `set(set)`: writes to the element's own item. `set` follows the rules of an
+    action. The app shows what was saved, with Undo. It resolves once the write is
+    saved and `item` is set again. It rejects in a past view, when `set` is
+    refused, and when any of it was not saved. If the record cannot be read again
+    after the write, it still resolves, but `item` stays as it was.
 
   A call rejects when its request fails. New members can appear in api 1.
 
 In the detail view, the `detail` element replaces only the preview. The app
 still shows the title, the fields, the download link and the history. The app
 adds its Open button to its own cards only, so a `card` element opens its record
-by sending `pk-open`.
-
-Events, both of which must bubble and be composed:
-
-- `pk-open` with `{ref}`.
-- `pk-set` with `{set, label}`. `set` follows the rules of an action. It
-  applies to the element's own item, and is ignored in a past view. The app
-  writes it, and then sets `item` again.
+by sending `pk-open` with `{ref}`. The event must bubble and be composed.
 
 Modules are self-contained: a bare import does not resolve.
 
